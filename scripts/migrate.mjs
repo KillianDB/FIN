@@ -1,0 +1,61 @@
+/**
+ * Aplica o schema no Turso. Rode UMA VEZ apos criar o banco:
+ *   npm run migrate
+ *
+ * Carrega .env.local automaticamente (se existir).
+ */
+import { readFileSync, existsSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const root = resolve(__dirname, '..');
+
+// Carrega .env.local ou .env
+for (const name of ['.env.local', '.env']) {
+    const p = resolve(root, name);
+    if (existsSync(p)) {
+        const src = readFileSync(p, 'utf-8');
+        for (const line of src.split(/\r?\n/)) {
+            const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/i);
+            if (m && !process.env[m[1]]) {
+                let v = m[2];
+                if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+                    v = v.slice(1, -1);
+                }
+                process.env[m[1]] = v;
+            }
+        }
+        console.log('Carregado', name);
+        break;
+    }
+}
+
+const { createClient } = await import('@libsql/client');
+const { SCHEMA } = await import('../api/_lib/schema.mjs');
+
+const url = process.env.TURSO_DATABASE_URL;
+const authToken = process.env.TURSO_AUTH_TOKEN;
+if (!url) {
+    console.error('Configure TURSO_DATABASE_URL e TURSO_AUTH_TOKEN no .env.local antes.');
+    process.exit(1);
+}
+
+const db = createClient({ url, authToken });
+
+const stmts = SCHEMA
+    .split(/;\s*\n/)
+    .map(s => s.trim())
+    .filter(s => s.length > 0);
+
+console.log(`Aplicando ${stmts.length} comandos do schema...`);
+for (const s of stmts) {
+    try {
+        await db.execute(s);
+    } catch (err) {
+        console.error('Falhou:', s.slice(0, 80) + (s.length > 80 ? '...' : ''));
+        console.error(err.message);
+        process.exit(1);
+    }
+}
+console.log('OK. Schema aplicado.');

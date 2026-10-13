@@ -1,0 +1,76 @@
+/* FinManager - Service Worker
+ * Cache-first para o shell estatico e para o sql.js (CDN).
+ * Network-only para /api/* (auth/sync/familias precisam ser sempre frescos).
+ */
+const CACHE = 'finmanager-v3';
+const SQLJS_VERSION = '1.10.3';
+const SQLJS_BASE = `https://cdn.jsdelivr.net/npm/sql.js@${SQLJS_VERSION}/dist/`;
+
+const SHELL = [
+    './',
+    './index.html',
+    './styles.css',
+    './app.js',
+    './db.js',
+    './auth.js',
+    './manifest.json',
+    './icons/icon.svg',
+    SQLJS_BASE + 'sql-wasm.js',
+    SQLJS_BASE + 'sql-wasm.wasm'
+];
+
+self.addEventListener('install', (event) => {
+    event.waitUntil(
+        caches.open(CACHE).then(async (cache) => {
+            await Promise.all(SHELL.map(async (url) => {
+                try { await cache.add(url); } catch (e) { /* ignora se offline */ }
+            }));
+        }).then(() => self.skipWaiting())
+    );
+});
+
+self.addEventListener('activate', (event) => {
+    event.waitUntil(
+        caches.keys().then((keys) =>
+            Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))
+        ).then(() => self.clients.claim())
+    );
+});
+
+self.addEventListener('fetch', (event) => {
+    const req = event.request;
+    if (req.method !== 'GET') return;
+
+    const url = new URL(req.url);
+
+    // Nao cachear chamadas a API e rotas dinamicas (invite/auth/magic).
+    // Para essas, deixa o navegador fazer a chamada normal.
+    if (url.origin === self.location.origin) {
+        if (url.pathname.startsWith('/api/')) return;
+        // SPA: rotas /invite/:token e /auth/magic/:token devolvem o index
+        if (req.mode === 'navigate' && (url.pathname.startsWith('/invite/') || url.pathname.startsWith('/auth/magic/'))) {
+            event.respondWith(
+                caches.match('./index.html').then(c => c || fetch('./index.html'))
+            );
+            return;
+        }
+    }
+
+    event.respondWith(
+        caches.match(req).then((cached) => {
+            if (cached) return cached;
+            return fetch(req)
+                .then((res) => {
+                    if (res && res.status === 200 && (res.type === 'basic' || res.type === 'cors')) {
+                        const copy = res.clone();
+                        caches.open(CACHE).then((cache) => cache.put(req, copy)).catch(() => {});
+                    }
+                    return res;
+                })
+                .catch(() => {
+                    if (req.mode === 'navigate') return caches.match('./index.html');
+                    return new Response('', { status: 504 });
+                });
+        })
+    );
+});

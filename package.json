@@ -1,0 +1,20 @@
+{
+    "name": "finmanager",
+    "version": "1.0.0",
+    "private": true,
+    "type": "module",
+    "description": "PWA de gestao financeira familiar com auth, convites por email e sincronizacao Turso",
+    "engines": {
+        "node": ">=18"
+    },
+    "scripts": {
+        "dev": "vercel dev",
+        "deploy": "vercel --prod",
+        "migrate": "node scripts/migrate.mjs"
+    },
+    "dependencies": {
+        "@libsql/client": "^0.14.0",
+        "bcryptjs": "^2.4.3",
+        "resend": "^4.0.1"
+    }
+}

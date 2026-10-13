@@ -1,0 +1,195 @@
+# FinManager — PWA com login, convites por email e sync
+
+PWA de gestão financeira familiar com:
+
+- Login por **email + senha** ou **magic link** (link mágico no email).
+- **Convites por email** para entrar em uma família (recebe link, clica, entra).
+- **Múltiplas famílias** por usuário (papéis: owner / admin / member).
+- **SQLite local em cada dispositivo** (via `sql.js`) — todo o app continua rápido e funciona offline.
+- **Sync com Turso** (libSQL distribuído) para que todos os membros da família vejam os mesmos dados em qualquer dispositivo.
+- Conflict resolution: **last-write-wins** por `updated_at`, com soft-delete.
+- Funcionalidades clássicas: despesas, renda, categorias, transferências, divisão de despesas (igual ou %), filtros por membro/data/etiqueta.
+
+## Stack
+
+- **Frontend:** PWA estática (HTML + CSS + JS), `sql.js` (WebAssembly) para SQLite local, IndexedDB para persistir o `.db` por família, Service Worker para offline.
+- **Backend:** Vercel Serverless Functions em `/api/**.mjs` (Node 18+, ESM).
+- **Banco em nuvem:** [Turso](https://turso.tech) (libSQL/SQLite distribuído).
+- **Email:** [Resend](https://resend.com) (3k emails/mês grátis). Em dev, sem `RESEND_API_KEY`, os emails caem como dry-run no log do servidor.
+- **Auth:** sessão via cookie HttpOnly (`fm_session`), bcrypt para senhas, tokens aleatórios para magic-links e convites.
+
+## Pré-requisitos
+
+- Node.js 18+
+- Conta no Vercel (deploy)
+- Conta no Turso (banco)
+- Conta no Resend (emails) — opcional em dev
+
+## Setup do banco (Turso)
+
+1. Crie uma conta em https://turso.tech e instale a CLI:
+   ```
+   curl -sSfL https://get.tur.so/install.sh | bash
+   turso auth signup
+   ```
+2. Crie o banco:
+   ```
+   turso db create finmanager
+   turso db show finmanager --url
+   turso db tokens create finmanager
+   ```
+3. Copie a URL e o token e cole em `.env.local` (ver `.env.example`).
+4. Aplique o schema (uma vez):
+   ```
+   npm install
+   npm run migrate
+   ```
+
+## Configurar Resend (emails)
+
+1. Conta grátis em https://resend.com.
+2. Gere uma **API Key** e (opcional) verifique seu domínio.
+3. Salve em `.env.local`:
+   ```
+   RESEND_API_KEY=re_xxx
+   RESEND_FROM=FinManager <noreply@seudominio.com>
+   ```
+   Sem domínio próprio, dá para usar `onboarding@resend.dev` (limita destinatários no plano free).
+
+## Variáveis de ambiente
+
+Veja `.env.example`:
+
+| Var                 | O que é                                                                 |
+|---------------------|-------------------------------------------------------------------------|
+| `TURSO_DATABASE_URL`| URL do banco Turso (`libsql://...`).                                    |
+| `TURSO_AUTH_TOKEN`  | Token de auth do Turso.                                                 |
+| `RESEND_API_KEY`    | API key do Resend. Sem ela, emails caem como dry-run no log.            |
+| `RESEND_FROM`       | Remetente (precisa estar em domínio verificado para uso real).          |
+| `APP_URL`           | URL pública (`http://localhost:3000` em dev; `https://...` em prod).    |
+| `SESSION_COOKIE`    | (opcional) nome do cookie de sessão. Padrão `fm_session`.               |
+
+## Rodar localmente
+
+Use a CLI do Vercel para subir frontend + funções juntos.
+
+```bash
+npm install
+npm i -g vercel
+cp .env.example .env.local      # edite com seus valores
+npm run migrate                 # aplica o schema no Turso
+
+vercel link                     # vincula a um projeto Vercel (ou cria)
+vercel dev                      # sobe em http://localhost:3000
+```
+
+> **Sem chave do Resend?** Os emails de magic-link e convite são impressos no console — copie e cole o link no navegador.
+
+Acesse http://localhost:3000:
+
+1. Crie uma conta (aba **Criar conta**) — vira owner da família.
+2. Vá em **Menu → Gerenciar família** → digite o email de outro membro → **CONVIDAR**.
+3. O outro membro recebe (ou no console) um link `/invite/<token>`. Clicando, ele cria conta (com senha **ou** magic link) e já entra na família.
+4. Ambos veem os mesmos dados em tempo quase real (sync a cada 30s ou após cada alteração).
+
+## Deploy no Vercel
+
+### Pelo painel (recomendado)
+
+1. Faça push do código para um repo Git (GitHub/GitLab).
+2. No Vercel, **Add New → Project → Import**.
+3. Em **Environment Variables**, configure as mesmas do `.env.example`. Use `APP_URL=https://<seu-dominio>.vercel.app` (sem barra final).
+4. Deploy. O Vercel já reconhece `/api/**.mjs` e os serve como funções.
+5. Aplique o schema (uma vez): `npm run migrate` localmente apontando para a `TURSO_DATABASE_URL` de produção.
+
+### Pela CLI
+
+```
+vercel --prod
+```
+
+## PWA / Service Worker
+
+- O Service Worker (`service-worker.js`) cacheia o shell e o `sql.js` para uso offline.
+- **Não cacheia** `/api/*` — chamadas de auth/sync são sempre online.
+- Atualizou código? Bump em `CACHE` (ex.: `finmanager-v4`) para forçar atualização nos clientes.
+
+## Sync — como funciona
+
+- Cada linha das tabelas de dados tem `family_id`, `updated_at` (ms) e `deleted_at` (soft-delete).
+- O cliente guarda em IndexedDB o `lastPulledAt` por família.
+- **Pull (`GET /api/sync`):** retorna todas as linhas com `updated_at > lastPulledAt`.
+- **Push (`POST /api/sync`):** envia tudo com `updated_at > lastPulledAt`. O servidor aplica LWW: ignora linhas com `updated_at` menor que a versão atual no servidor.
+- Após o push, o cliente atualiza `lastPulledAt = server.now`.
+- **Conflitos:** quem salvou por último vence. Como `updated_at` é em ms e os relógios podem estar levemente fora de sincronia, use sempre relógio atualizado nos dispositivos.
+
+## Estrutura de pastas
+
+```
+FinManager/
+├── api/                       # Vercel serverless functions
+│   ├── _lib/                  # libs internas (db turso, auth, http, email, schema)
+│   ├── auth/                  # signup, login, logout, me, magic-link, magic-verify
+│   ├── families/              # criar/listar + manage (membros, convites)
+│   ├── invites/               # preview/aceitar convite
+│   └── sync/                  # pull e push de dados
+├── icons/icon.svg             # ícone do PWA
+├── scripts/migrate.mjs        # aplica schema no Turso
+├── app.js                     # frontend principal
+├── auth.js                    # cliente das APIs (FinAuth)
+├── db.js                      # SQLite local + sync
+├── index.html                 # tela única (SPA)
+├── manifest.json              # PWA manifest
+├── service-worker.js          # cache offline
+├── styles.css                 # tema escuro
+├── vercel.json                # rewrites, headers, cleanUrls
+├── package.json               # deps node (libsql, bcryptjs, resend)
+├── .env.example               # variaveis de ambiente
+└── README.md
+```
+
+## Schema do banco
+
+### Tabelas globais
+
+- **users** — `id, email (unique), password_hash, display_name, created_at`
+- **sessions** — `token, user_id, created_at, expires_at, user_agent`
+- **magic_links** — `token, email, purpose, invite_id, created_at, expires_at, used_at`
+- **families** — `id, name, owner_id, created_at, updated_at, deleted_at`
+- **family_members** — `family_id, user_id, role, member_id, joined_at` (PK composto)
+- **invites** — `id, family_id, email, invited_by, role, token, created_at, expires_at, accepted_at, revoked_at`
+
+### Tabelas de dados (sincronizadas)
+
+Todas com `family_id`, `updated_at`, `deleted_at`:
+
+- **members**, **categories**, **transactions**, **transaction_splits**,
+  **tags**, **transaction_tags**, **transfers**
+
+## Backup / portabilidade
+
+- **Servidor:** os dados ficam no Turso. Use `turso db shell finmanager` para backup/inspeção.
+- **Cliente:** o menu lateral tem **Exportar família (.db)** que baixa o snapshot do SQLite local — útil como backup adicional ou para inspeção offline.
+
+## Permissões / papéis
+
+- **owner**: dono da família. Não pode sair (precisa apagar a família).
+- **admin**: pode convidar e revogar convites, renomear família, remover outros membros.
+- **member**: acesso normal aos dados, pode criar/editar/apagar seus próprios e os comuns.
+
+> Todo membro vê e edita os dados da família. Auditoria por usuário não é implementada (apenas o `created_at`/`updated_at` da linha — sem autoria por usuário).
+
+## Comandos úteis
+
+```bash
+npm run migrate     # aplica/atualiza schema no Turso
+vercel dev          # sobe local com /api funcionando
+vercel --prod       # deploy producao
+```
+
+## Troubleshooting
+
+- **Email do magic-link não chega:** verifique `RESEND_API_KEY` e `RESEND_FROM`. No plano free do Resend, alguns destinos só funcionam após verificar domínio. Em dev, o link aparece no log do `vercel dev`.
+- **"sem_acesso_a_familia":** sua sessão é de outro usuário. Saia e faça login com o email correto, ou peça um convite.
+- **Sync não acontece:** confirme que `vercel dev`/produção tem as env vars do Turso e que `npm run migrate` foi executado contra o **mesmo banco**.
+- **Conflito após uso offline:** quem salvou por último vence; reabra o app online por alguns segundos para puxar tudo.

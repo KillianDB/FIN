@@ -1,0 +1,1779 @@
+/* =====================================================
+   FinManager — UI / Aplicação
+   Persistência: SQLite (sql.js) por família — ver db.js
+   ===================================================== */
+(function () {
+    'use strict';
+
+    // ============== Constantes / utilidades ==============
+
+    const ICONS = {
+        // generic
+        home:    'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
+        cart:    'M7 4h-2l-3 0v2h2l3.6 7.59-1.35 2.45A2 2 0 0 0 9 19h12v-2H9.42a.25.25 0 0 1-.22-.37L10.1 15h7.45a2 2 0 0 0 1.79-1.11l3.58-7.16A1 1 0 0 0 22 5H6.21l-.94-2zM7 20a2 2 0 1 0 4 0 2 2 0 0 0-4 0zm10 0a2 2 0 1 0 4 0 2 2 0 0 0-4 0z',
+        gamepad: 'M21 6H3a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zM10 13H7v3H5v-3H2v-2h3V8h2v3h3v2zm5 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2zm4 3a1 1 0 1 1 0-2 1 1 0 0 1 0 2z',
+        car:     'M5 11l1.5-4.5h11L19 11M17.5 16a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3M6.5 16a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h12v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-8l-2.08-5.99z',
+        coffee:  'M2 21h18v-2H2v2zM20 8h-2V5h2zm0-5h-4v8c0 2.21-1.79 4-4 4H8c-2.21 0-4-1.79-4-4V3H2v8a6 6 0 0 0 6 6h4a6 6 0 0 0 6-6h2a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z',
+        health:  'M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-2 11h-3v3h-4v-3H7v-4h3V7h4v3h3v4z',
+        shirt:   'M21.6 6.65 16.5 4l-1 1a4.5 4.5 0 0 1-7 0L7.5 4 2.4 6.65a1 1 0 0 0-.46 1.34l2.4 4.79 2.66-1.33V20a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1v-8.55L19.66 12.78l2.4-4.79a1 1 0 0 0-.46-1.34z',
+        book:    'M19 2H5C3.9 2 3 2.9 3 4v16c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 18H5V4h14v16zM7 6h10v2H7zm0 4h10v2H7zm0 4h7v2H7z',
+        wallet:  'M21 7H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2zm0 10H5V9h16v8zm-4-3a2 2 0 1 1 0-4 2 2 0 0 1 0 4zM3 5h14V3H3v2z',
+        gift:    'M20 7h-3.17c.11-.31.17-.65.17-1a3 3 0 0 0-5.5-1.65A3 3 0 0 0 6 5c0 .35.06.69.17 1H3a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1v9a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-9a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1zM15 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0zm-6 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0zM4 9h7v2H4V9zm15 11H5v-9h6v9h2v-9h6v9zm1-11h-7V9h7v2z',
+        bank:    'M11 2 2 7v2h20V7l-9-5h-2zm-7 9v8h2v-8H4zm6 0v8h2v-8h-2zm6 0v8h2v-8h-2zm-9 9v2h16v-2H7z',
+        chart:   'M3 21h18v-2H3v2zM5 17h2v-7H5v7zm4 0h2V8H9v9zm4 0h2v-5h-2v5zm4 0h2V6h-2v11z',
+        school:  'M5 13.18v4L12 21l7-3.82v-4L12 17 5 13.18zM12 3 1 9l11 6 9-4.91V17h2V9L12 3z',
+        help:    'M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm0-14c-2.21 0-4 1.79-4 4h2a2 2 0 1 1 4 0c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z',
+        user:    'M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-3 0-9 1.5-9 4.5V21h18v-2.5c0-3-6-4.5-9-4.5z',
+        plane:   'M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z',
+        tag:     'M21.41 11.58 12.42 2.59A2 2 0 0 0 11 2H4a2 2 0 0 0-2 2v7c0 .55.22 1.05.59 1.41l8.99 8.99a2 2 0 0 0 2.83 0l7-7a2 2 0 0 0 0-2.82zM5.5 7A1.5 1.5 0 1 1 7 5.5 1.5 1.5 0 0 1 5.5 7z',
+        paw:     'M11 13c1.65 0 3-1.35 3-3s-1.35-3-3-3-3 1.35-3 3 1.35 3 3 3zm-7 0c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm14 0c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm-3 4c0-2.21-2.69-4-6-4s-6 1.79-6 4v3h12v-3z',
+        device:  'M21 14H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h18a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1zm-9 4 7 4H5l7-4z',
+        pot:     'M19 8h-1V3H6v5H5a3 3 0 0 0-3 3v3a3 3 0 0 0 3 3h1v3h12v-3h1a3 3 0 0 0 3-3v-3a3 3 0 0 0-3-3zM8 5h8v3H8V5zm10 14H6v-2h12v2zm2-5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v3z',
+        brush:   'M7 14a3 3 0 0 0-3 3c0 1.31-1.16 2-2 2 .92 1.22 2.49 2 4 2a4 4 0 0 0 4-4 3 3 0 0 0-3-3zm13.71-9.37-1.34-1.34a1 1 0 0 0-1.41 0L9 12.25 11.75 15l8.96-8.96a1 1 0 0 0 0-1.41z',
+        washer:  'M19 1H5C3.9 1 3 1.9 3 3v18c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V3c0-1.1-.9-2-2-2zM7.5 4a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zm-1 0H5v3h1.5V4zM12 20a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+        tent:    'M12 3 2 21h7l3-7 3 7h7L12 3z',
+        kit:     'M20 6h-4V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zM10 4h4v2h-4V4zm6 11h-3v3h-2v-3H8v-2h3v-3h2v3h3v2z',
+        shoe:    'M2 17h20v3H2v-3zm2-1c0-2 2-4 4-5 .5-.25 1.4-.5 1.5-1 .15-.7-.5-1-.5-2 0-.6.4-1 1-1h2c.6 0 1 .4 1 1 0 1-.5 1.3-.5 2 .1.5 1 .75 1.5 1 2 1 4 3 4 5H4z',
+        more:    'M6 14a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm6 0a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm6 0a2 2 0 1 1 0-4 2 2 0 0 1 0 4z'
+    };
+
+    const ALL_ICON_KEYS = ['home','cart','gamepad','car','coffee','health','shirt','book','wallet','gift','bank','chart','school','help','user','plane','tag','paw','device','pot','brush','washer','tent','kit','shoe','more'];
+
+    const COLORS = ['#f5c84a','#ef5350','#3a86ff','#7da987','#3FBF67','#3a86ff','#ec4899','#a855f7','#14b8a6','#f08a3a','#6c8eef','#9bb4a7'];
+
+    const $ = (sel, root) => (root || document).querySelector(sel);
+    const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+
+    function fmtBRL(v) {
+        const n = Number(v) || 0;
+        const formatted = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2 }).format(n);
+        return formatted.replace('R$', 'R$ ').replace(/\u00A0/g, ' ');
+    }
+    function fmtBRLshort(v) {
+        const n = Math.round(Number(v) || 0);
+        return 'R$ ' + n.toLocaleString('pt-BR');
+    }
+    function isoDate(d) {
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}`;
+    }
+    function parseISO(s) {
+        const [y, m, d] = (s || '').split('-').map(Number);
+        return new Date(y, (m || 1) - 1, d || 1);
+    }
+    function startOfDay(d) { const x = new Date(d); x.setHours(0,0,0,0); return x; }
+    function startOfWeek(d) { const x = startOfDay(d); const dow = (x.getDay() + 6) % 7; x.setDate(x.getDate() - dow); return x; }
+    function startOfMonth(d) { return new Date(d.getFullYear(), d.getMonth(), 1); }
+    function startOfYear(d) { return new Date(d.getFullYear(), 0, 1); }
+    function endOfDay(d) { const x = new Date(d); x.setHours(23,59,59,999); return x; }
+    function endOfWeek(d) { const x = startOfWeek(d); x.setDate(x.getDate() + 6); return endOfDay(x); }
+    function endOfMonth(d) { return endOfDay(new Date(d.getFullYear(), d.getMonth() + 1, 0)); }
+    function endOfYear(d) { return endOfDay(new Date(d.getFullYear(), 11, 31)); }
+
+    function svg(path, size) {
+        const s = size || 22;
+        return `<svg viewBox="0 0 24 24" width="${s}" height="${s}"><path fill="currentColor" d="${path}"/></svg>`;
+    }
+    function iconHTML(key, size) {
+        const path = ICONS[key] || ICONS.help;
+        return svg(path, size || 22);
+    }
+    function catIconHTML(category, opts) {
+        const cls = (opts && opts.className) || '';
+        const sm = opts && opts.sm ? 'sm' : '';
+        return `<span class="cat-icon ${sm} ${cls}" style="background:${(category && category.color) || '#3FBF67'}">${iconHTML((category && category.icon) || 'help', sm ? 18 : 22)}</span>`;
+    }
+
+    function toast(msg) {
+        const el = $('#toast');
+        el.textContent = msg;
+        el.classList.add('show');
+        clearTimeout(toast._t);
+        toast._t = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    function confirmAction(title, msg) {
+        return new Promise((resolve) => {
+            $('#confirm-title').textContent = title;
+            $('#confirm-msg').textContent = msg || '';
+            openSheet('sheet-confirm');
+            const ok = $('#btn-confirm-ok');
+            const handler = () => {
+                ok.removeEventListener('click', handler);
+                closeSheet('sheet-confirm');
+                resolve(true);
+            };
+            ok.addEventListener('click', handler);
+            $('#sheet-confirm').addEventListener('sheet-closed', function once() {
+                $('#sheet-confirm').removeEventListener('sheet-closed', once);
+                ok.removeEventListener('click', handler);
+                resolve(false);
+            });
+        });
+    }
+
+    // ============== Estado em memória ==============
+    const state = {
+        currentScreen: 'home',
+        // tab dashboard
+        homeTab: 'expense',
+        // categories tab
+        catTab: 'expense',
+        // tx form
+        txForm: {
+            id: null,
+            type: 'expense',
+            amount: 0,
+            payerId: null,
+            categoryId: null,
+            date: isoDate(new Date()),
+            comment: '',
+            tags: [],
+            splitMode: 'none', // 'none' | 'equal' | 'percent'
+            splits: [] // [{memberId, share, percent, checked}]
+        },
+        // category form
+        catForm: { id: null, name: '', type: 'expense', icon: 'help', color: '#3FBF67', budget: null },
+        // member form
+        memForm: { id: null, name: '', icon: 'user', color: '#3FBF67' },
+        // dashboard period
+        period: 'month',
+        periodAnchor: new Date(), // ponto de referência para nav anterior/próximo
+        periodCustom: null, // {from, to}
+        accountFilterId: 'total', // 'total' or memberId
+        hideBalance: false,
+        // tx list filters
+        txFilter: { type: 'all', memberId: '', from: '', to: '' }
+    };
+
+    // estado global de auth
+    state.user = null;
+    state.serverFamilies = [];
+    state.currentFamily = null;
+
+    // ============== Boot ==============
+    async function boot() {
+        try {
+            await FinDB.init();
+            wireAuthEvents();
+            setupSyncDot();
+
+            // Roteamento por URL (convite / magic link)
+            const route = parseRouteFromUrl();
+            if (route.kind === 'invite') {
+                await handleInviteRoute(route.token);
+                hideLoadingOverlay();
+                return;
+            }
+            if (route.kind === 'magic') {
+                await handleMagicRoute(route.token);
+                return;
+            }
+
+            // Tenta sessao existente
+            await tryAutoLogin();
+        } catch (e) {
+            console.error(e);
+            $('#loading-text').textContent = 'Erro ao carregar: ' + (e.message || e);
+        }
+    }
+
+    function parseRouteFromUrl() {
+        const p = location.pathname;
+        let m = p.match(/^\/invite\/([^/]+)\/?$/);
+        if (m) return { kind: 'invite', token: decodeURIComponent(m[1]) };
+        m = p.match(/^\/auth\/magic\/([^/]+)\/?$/);
+        if (m) return { kind: 'magic', token: decodeURIComponent(m[1]) };
+        return { kind: 'home' };
+    }
+
+    function hideLoadingOverlay() {
+        const o = $('#loading-overlay');
+        if (!o) return;
+        o.classList.add('hide');
+        setTimeout(() => o.remove(), 400);
+    }
+
+    async function tryAutoLogin() {
+        try {
+            const me = await FinAuth.me();
+            state.user = me.user;
+            await onLoggedIn(me.families);
+        } catch (e) {
+            if (e && e.status === 401) {
+                showAuthScreen();
+                hideLoadingOverlay();
+                return;
+            }
+            console.error(e);
+            // sem rede? deixa entrar com a ultima familia local que tinha
+            const localId = await FinDB.getCurrentFamilyId();
+            if (localId) {
+                const localFam = await FinDB.getFamily(localId);
+                await FinDB.openFamily(localId, { name: localFam && localFam.name });
+                state.serverFamilies = (await FinDB.listFamilies()).map(f => ({ id: f.id, name: f.name, role: f.role || 'member' }));
+                state.currentFamily = state.serverFamilies.find(f => f.id === localId) || null;
+                state.hideBalance = !!(await FinDB.getAppSetting('hideBalance'));
+                $('#toggle-hide-balance').checked = state.hideBalance;
+                await wireGlobalEventsOnce();
+                renderAll();
+                showScreen('home');
+                hideLoadingOverlay();
+                toast('Sem conexão — modo offline.');
+                return;
+            }
+            showAuthScreen();
+            hideLoadingOverlay();
+        }
+    }
+
+    async function onLoggedIn(serverFamilies) {
+        // sincroniza registry local com lista do servidor
+        await reconcileFamiliesFromServer(serverFamilies || []);
+        state.serverFamilies = serverFamilies || [];
+
+        // se nao tem nenhuma familia, oferece criar
+        if (!state.serverFamilies.length) {
+            await wireGlobalEventsOnce();
+            showScreen('families');
+            await renderFamiliesScreen();
+            openFamilyCreateSheet();
+            hideLoadingOverlay();
+            return;
+        }
+
+        // escolhe familia atual: a do localStorage se ainda valida, senao a primeira
+        let currentId = await FinDB.getCurrentFamilyId();
+        if (!currentId || !state.serverFamilies.find(f => f.id === currentId)) {
+            currentId = state.serverFamilies[0].id;
+        }
+
+        const fam = state.serverFamilies.find(f => f.id === currentId);
+        await FinDB.openFamily(currentId, { name: fam ? fam.name : 'Família', role: fam ? fam.role : 'member' });
+        state.currentFamily = fam;
+
+        // primeiro pull antes de mostrar (evita flash de tela vazia)
+        try {
+            const pull = await FinDB.sync.pull(currentId);
+            if (pull && pull.ok) {
+                // se a familia esta nova e ainda sem categorias mesmo apos pull, semeia padroes
+                await FinDB.seedDefaultsIfEmpty();
+            }
+        } catch (e) { console.warn('pull falhou', e); }
+
+        state.hideBalance = !!(await FinDB.getAppSetting('hideBalance'));
+        $('#toggle-hide-balance').checked = state.hideBalance;
+
+        await wireGlobalEventsOnce();
+        renderAll();
+        showScreen('home');
+        hideLoadingOverlay();
+
+        // pull periodico em background
+        startBackgroundSync();
+    }
+
+    let _wired = false;
+    async function wireGlobalEventsOnce() {
+        if (_wired) return;
+        _wired = true;
+        wireGlobalEvents();
+        wireFamilyManageEvents();
+    }
+
+    async function reconcileFamiliesFromServer(serverFamilies) {
+        // Cria registros locais para familias do servidor que nao existem aqui;
+        // remove locais que sumiram do servidor.
+        const localList = await FinDB.listFamilies();
+        const serverIds = new Set(serverFamilies.map(f => f.id));
+        for (const f of serverFamilies) {
+            await FinDB.upsertFamily({ id: f.id, name: f.name, role: f.role, ownerId: f.owner_id });
+        }
+        for (const lf of localList) {
+            if (!serverIds.has(lf.id)) {
+                await FinDB.removeLocalFamily(lf.id);
+            }
+        }
+    }
+
+    let _bgSyncTimer = null;
+    function startBackgroundSync() {
+        if (_bgSyncTimer) clearInterval(_bgSyncTimer);
+        _bgSyncTimer = setInterval(() => {
+            FinDB.sync.full().catch(() => {});
+        }, 30000);
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                FinDB.sync.full().catch(() => {});
+            }
+        });
+    }
+
+    function setupSyncDot() {
+        const dot = $('#sync-dot');
+        if (!dot) return;
+        FinDB.sync.on((s) => {
+            dot.hidden = false;
+            dot.classList.remove('syncing', 'error');
+            if (s.running) dot.classList.add('syncing');
+            else if (s.error) dot.classList.add('error');
+            else setTimeout(() => { dot.hidden = true; }, 800);
+        });
+    }
+
+    // ============== AUTH SCREEN ==============
+    function showAuthScreen() {
+        showScreen('auth');
+    }
+
+    function wireAuthEvents() {
+        $$('.auth-tab').forEach(b => b.addEventListener('click', () => {
+            const t = b.dataset.authTab;
+            $$('.auth-tab').forEach(x => x.classList.toggle('active', x === b));
+            $$('.auth-pane').forEach(p => p.classList.toggle('active', p.dataset.authPane === t));
+            $('#auth-magic-hint').hidden = true;
+        }));
+
+        const goMagic = () => {
+            $$('.auth-tab').forEach(x => x.classList.toggle('active', x.dataset.authTab === 'magic'));
+            $$('.auth-pane').forEach(p => p.classList.toggle('active', p.dataset.authPane === 'magic'));
+            const v = $('#auth-login-email').value || '';
+            if (v) $('#auth-magic-email').value = v;
+        };
+        $('#btn-auth-go-magic').addEventListener('click', goMagic);
+
+        $('#btn-auth-login').addEventListener('click', async () => {
+            const email = $('#auth-login-email').value.trim();
+            const pwd = $('#auth-login-password').value;
+            try {
+                const r = await FinAuth.login(email, pwd);
+                state.user = r.user;
+                showLoadingOverlay('Carregando dados...');
+                const me = await FinAuth.me();
+                state.user = me.user;
+                await onLoggedIn(me.families);
+            } catch (e) { toast(e.message || 'Falha no login.'); }
+        });
+
+        $('#btn-auth-signup').addEventListener('click', async () => {
+            const name = $('#auth-signup-name').value.trim();
+            const email = $('#auth-signup-email').value.trim();
+            const pwd = $('#auth-signup-password').value;
+            try {
+                await FinAuth.signup(email, pwd, name);
+                showLoadingOverlay('Carregando dados...');
+                const me = await FinAuth.me();
+                state.user = me.user;
+                await onLoggedIn(me.families);
+            } catch (e) { toast(e.message || 'Falha no cadastro.'); }
+        });
+
+        $('#btn-auth-magic-send').addEventListener('click', async () => {
+            const email = $('#auth-magic-email').value.trim();
+            if (!email) { toast('Informe seu email.'); return; }
+            try {
+                await FinAuth.requestMagic(email);
+                const hint = $('#auth-magic-hint');
+                hint.hidden = false;
+                hint.textContent = 'Pronto! Enviamos um link para ' + email + '. Abra seu email e clique para entrar. O link expira em 15 min.';
+            } catch (e) { toast(e.message || 'Falha ao enviar link.'); }
+        });
+    }
+
+    function showLoadingOverlay(text) {
+        let o = $('#loading-overlay');
+        if (!o) {
+            o = document.createElement('div');
+            o.id = 'loading-overlay';
+            o.innerHTML = '<div class="spinner"></div><div class="muted" id="loading-text">Carregando…</div>';
+            document.body.appendChild(o);
+        }
+        o.classList.remove('hide');
+        if (text) { const t = $('#loading-text'); if (t) t.textContent = text; }
+    }
+
+    // ============== INVITE ROUTE ==============
+    async function handleInviteRoute(token) {
+        showScreen('invite');
+        const info = $('#invite-info');
+        const errBox = $('#invite-error');
+        const actions = $('#invite-actions');
+        info.textContent = 'Carregando convite…';
+        errBox.hidden = true;
+        actions.hidden = true;
+
+        let data;
+        try { data = await FinAuth.previewInvite(token); }
+        catch (e) {
+            errBox.hidden = false; errBox.textContent = e.message || 'Convite inválido.';
+            info.textContent = '';
+            return;
+        }
+        if (data.status !== 'pendente') {
+            errBox.hidden = false;
+            errBox.textContent = 'Convite ' + data.status + '. Peça um novo para o administrador da família.';
+            info.textContent = '';
+            return;
+        }
+        info.innerHTML =
+            `Você foi convidado por <b>${escapeHTML(data.invite.inviter_name || '')}</b> ` +
+            `para entrar na família <b>${escapeHTML(data.invite.family_name)}</b>. ` +
+            `<br><br>Email do convite: <b>${escapeHTML(data.invite.email)}</b>`;
+
+        // descobre estado do usuario
+        let me = null;
+        try { me = await FinAuth.me(); } catch (e) { /* nao logado */ }
+
+        actions.hidden = false;
+        $$('#invite-actions > div').forEach(d => d.hidden = true);
+
+        if (me && me.user && me.user.email && me.user.email.toLowerCase() === data.invite.email.toLowerCase()) {
+            actions.querySelector('[data-invite-mode="logged"]').hidden = false;
+            $('#btn-invite-accept').onclick = async () => {
+                try {
+                    await FinAuth.acceptInvite(token);
+                    toast('Convite aceito.');
+                    history.replaceState({}, '', '/');
+                    showLoadingOverlay('Carregando dados...');
+                    const me2 = await FinAuth.me();
+                    state.user = me2.user;
+                    await onLoggedIn(me2.families);
+                } catch (e) { toast(e.message || e); }
+            };
+        } else if (me && me.user) {
+            actions.querySelector('[data-invite-mode="wrong-account"]').hidden = false;
+            $('#btn-invite-logout').onclick = async () => {
+                try { await FinAuth.logout(); } catch {}
+                location.reload();
+            };
+        } else {
+            actions.querySelector('[data-invite-mode="signup"]').hidden = false;
+            $('#btn-invite-signup').onclick = async () => {
+                const name = $('#invite-name').value.trim();
+                const pwd = $('#invite-password').value;
+                if (!pwd || pwd.length < 6) { toast('Senha mínima 6 caracteres.'); return; }
+                try {
+                    await FinAuth.signupViaInvite(token, pwd, name);
+                    history.replaceState({}, '', '/');
+                    showLoadingOverlay('Carregando dados...');
+                    const me2 = await FinAuth.me();
+                    state.user = me2.user;
+                    await onLoggedIn(me2.families);
+                } catch (e) { toast(e.message || e); }
+            };
+            $('#btn-invite-magic').onclick = async () => {
+                try {
+                    await FinAuth.magicViaInvite(token);
+                    info.innerHTML += '<br><br><b>Enviamos um link para seu email.</b>';
+                    actions.hidden = true;
+                } catch (e) { toast(e.message || e); }
+            };
+        }
+    }
+
+    // ============== MAGIC LINK ROUTE ==============
+    async function handleMagicRoute(token) {
+        $('#loading-text').textContent = 'Validando link...';
+        try {
+            const r = await FinAuth.verifyMagic(token);
+            state.user = r.user;
+            history.replaceState({}, '', '/');
+            const me = await FinAuth.me();
+            state.user = me.user;
+            await onLoggedIn(me.families);
+        } catch (e) {
+            $('#loading-text').textContent = 'Link inválido ou expirado.';
+            setTimeout(() => { history.replaceState({}, '', '/'); location.reload(); }, 2000);
+        }
+    }
+
+    // ============== LOGOUT ==============
+    async function logoutAndRestart() {
+        try { await FinAuth.logout(); } catch {}
+        // limpa contexto local; mantem dbs IndexedDB para offline futuro
+        state.user = null;
+        state.serverFamilies = [];
+        state.currentFamily = null;
+        if (_bgSyncTimer) clearInterval(_bgSyncTimer);
+        location.href = '/';
+    }
+
+    // ============== FAMILY MANAGE ==============
+    async function openFamilyManage() {
+        const fid = await FinDB.getCurrentFamilyId();
+        if (!fid) { toast('Selecione uma família.'); return; }
+        showScreen('family-manage');
+        await renderFamilyManageScreen(fid);
+    }
+
+    async function renderFamilyManageScreen(familyId) {
+        $('#family-manage-title').textContent = 'Família';
+        const data = await FinAuth.familyMembers(familyId).catch(e => { toast(e.message || e); return null; });
+        if (!data) return;
+        $('#family-manage-title').textContent = data.family.name || 'Família';
+
+        const memList = $('#family-members-list');
+        memList.innerHTML = '';
+        for (const m of data.members) {
+            const isMe = state.user && m.user_id === state.user.id;
+            const row = document.createElement('div');
+            row.className = 'family-row';
+            row.innerHTML = `
+                <div>
+                    <div class="name">${escapeHTML(m.display_name || m.email)}${isMe ? '<span class="row-badge">Você</span>' : ''}<span class="row-badge ${m.role==='owner'?'':'warn'}">${m.role}</span></div>
+                    <div class="row-meta">${escapeHTML(m.email)}</div>
+                </div>
+                <div class="row-actions"></div>`;
+            const actions = row.querySelector('.row-actions');
+            const myRole = currentRole();
+            if (m.role !== 'owner' && (myRole === 'owner' || isMe)) {
+                const btn = document.createElement('button');
+                btn.textContent = isMe ? 'Sair' : 'Remover';
+                btn.onclick = async () => {
+                    const ok = await confirmAction(isMe ? 'Sair da família?' : 'Remover membro?', '');
+                    if (!ok) return;
+                    try {
+                        if (isMe) {
+                            await FinAuth.leaveFamily(familyId);
+                            toast('Você saiu da família.');
+                            // recarrega
+                            const me = await FinAuth.me();
+                            await onLoggedIn(me.families);
+                        } else {
+                            await FinAuth.removeMember(familyId, m.user_id);
+                            toast('Removido.');
+                            renderFamilyManageScreen(familyId);
+                        }
+                    } catch (e) { toast(e.message || e); }
+                };
+                actions.appendChild(btn);
+            }
+            memList.appendChild(row);
+        }
+
+        const invList = $('#family-invites-list');
+        invList.innerHTML = '';
+        if (!data.invites.length) {
+            invList.innerHTML = '<div class="muted" style="padding:10px 16px">Nenhum convite pendente.</div>';
+        }
+        for (const inv of data.invites) {
+            const row = document.createElement('div');
+            row.className = 'family-row';
+            row.innerHTML = `
+                <div>
+                    <div class="name">${escapeHTML(inv.email)}<span class="row-badge warn">${inv.role}</span></div>
+                    <div class="row-meta">Expira ${new Date(inv.expires_at).toLocaleDateString('pt-BR')}</div>
+                </div>
+                <div class="row-actions"></div>`;
+            const actions = row.querySelector('.row-actions');
+            if (canManage()) {
+                const btn = document.createElement('button');
+                btn.textContent = 'Revogar';
+                btn.onclick = async () => {
+                    try {
+                        await FinAuth.revokeInvite(familyId, inv.id);
+                        toast('Convite revogado.');
+                        renderFamilyManageScreen(familyId);
+                    } catch (e) { toast(e.message || e); }
+                };
+                actions.appendChild(btn);
+            }
+            invList.appendChild(row);
+        }
+    }
+
+    function currentRole() {
+        const id = state.currentFamily && state.currentFamily.id;
+        const f = state.serverFamilies.find(x => x.id === id);
+        return f ? f.role : 'member';
+    }
+    function canManage() {
+        const r = currentRole();
+        return r === 'owner' || r === 'admin';
+    }
+
+    function wireFamilyManageEvents() {
+        $('#btn-send-invite').addEventListener('click', async () => {
+            const email = $('#invite-email-input').value.trim();
+            if (!email) { toast('Informe um email.'); return; }
+            const fid = await FinDB.getCurrentFamilyId();
+            try {
+                await FinAuth.invite(fid, email);
+                toast('Convite enviado!');
+                $('#invite-email-input').value = '';
+                renderFamilyManageScreen(fid);
+            } catch (e) { toast(e.message || e); }
+        });
+    }
+
+    function renderAll() {
+        renderDrawerFamily();
+        renderHome();
+        renderTransactions();
+        renderAccounts();
+        renderCategoriesScreen();
+        renderTransfers();
+    }
+
+    async function renderDrawerFamily() {
+        const id = await FinDB.getCurrentFamilyId();
+        const list = await FinDB.listFamilies();
+        const cur = list.find(f => f.id === id);
+        $('#drawer-family-name').textContent = cur ? cur.name : 'FinManager';
+    }
+
+    // ============== Navegação entre screens ==============
+    function showScreen(name) {
+        $$('.screen').forEach(s => s.classList.toggle('active', s.id === 'screen-' + name));
+        state.currentScreen = name;
+        window.scrollTo(0, 0);
+    }
+
+    // ============== Drawer / sheets ==============
+    function openDrawer() {
+        $('#drawer').classList.add('open');
+        $('#drawer-backdrop').classList.add('show');
+    }
+    function closeDrawer() {
+        $('#drawer').classList.remove('open');
+        $('#drawer-backdrop').classList.remove('show');
+    }
+    function openSheet(id) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.add('open');
+        $('#sheet-backdrop').classList.add('show');
+    }
+    function closeSheet(id) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.remove('open');
+        if (!$$('.sheet.open').length) $('#sheet-backdrop').classList.remove('show');
+        el.dispatchEvent(new CustomEvent('sheet-closed'));
+    }
+    function closeAllSheets() {
+        $$('.sheet.open').forEach(el => closeSheet(el.id));
+    }
+
+    // ============== Período (dia/semana/mês/ano/personalizado) ==============
+    function periodRange() {
+        const a = state.periodAnchor;
+        switch (state.period) {
+            case 'day':    return { from: isoDate(startOfDay(a)),   to: isoDate(endOfDay(a)),   label: a.toLocaleDateString('pt-BR') };
+            case 'week':   {
+                const f = startOfWeek(a), t = endOfWeek(a);
+                return { from: isoDate(f), to: isoDate(t), label: `${f.toLocaleDateString('pt-BR')} – ${t.toLocaleDateString('pt-BR')}` };
+            }
+            case 'month':  {
+                const f = startOfMonth(a), t = endOfMonth(a);
+                const m = a.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+                return { from: isoDate(f), to: isoDate(t), label: m.charAt(0).toUpperCase() + m.slice(1) };
+            }
+            case 'year':   {
+                const f = startOfYear(a), t = endOfYear(a);
+                return { from: isoDate(f), to: isoDate(t), label: String(a.getFullYear()) };
+            }
+            case 'custom': {
+                if (!state.periodCustom) return { from: '0000-01-01', to: '9999-12-31', label: 'Período' };
+                const f = parseISO(state.periodCustom.from), t = parseISO(state.periodCustom.to);
+                return { from: state.periodCustom.from, to: state.periodCustom.to, label: `${f.toLocaleDateString('pt-BR')} – ${t.toLocaleDateString('pt-BR')}` };
+            }
+        }
+    }
+
+    function shiftPeriod(delta) {
+        const a = new Date(state.periodAnchor);
+        switch (state.period) {
+            case 'day':   a.setDate(a.getDate() + delta); break;
+            case 'week':  a.setDate(a.getDate() + 7 * delta); break;
+            case 'month': a.setMonth(a.getMonth() + delta); break;
+            case 'year':  a.setFullYear(a.getFullYear() + delta); break;
+        }
+        state.periodAnchor = a;
+        renderHome();
+    }
+
+    // ============== HOME ==============
+    function renderHome() {
+        $$('#screen-home .tab').forEach(b => b.classList.toggle('active', b.dataset.tab === state.homeTab));
+        $$('#screen-home .period').forEach(b => b.classList.toggle('active', b.dataset.period === state.period));
+
+        const range = periodRange();
+        $('#period-label').textContent = range.label;
+
+        const filters = {
+            type: state.homeTab,
+            from: range.from,
+            to: range.to,
+            memberId: state.accountFilterId !== 'total' ? state.accountFilterId : null
+        };
+
+        const cats = FinDB.tx.aggregateByCategory(filters);
+        const total = cats.reduce((s, c) => s + (c.total || 0), 0);
+
+        $('#chart-amount').textContent = state.hideBalance ? '••••' : fmtBRLshort(total);
+
+        // Saldo no topo: saldo TOTAL (todo o histórico) — igual aos prints
+        let homeBalance;
+        if (state.accountFilterId === 'total') {
+            homeBalance = FinDB.members.list().reduce((s, m) => s + FinDB.tx.balance(m.id, {}), 0);
+        } else {
+            homeBalance = FinDB.tx.balance(state.accountFilterId, {});
+        }
+        $('#home-balance').textContent = state.hideBalance ? '••••' : fmtBRLshort(homeBalance);
+
+        const accId = state.accountFilterId;
+        if (accId === 'total') {
+            $('#account-pill-name').textContent = 'Total';
+        } else {
+            const m = FinDB.members.list().find(x => x.id === accId);
+            $('#account-pill-name').textContent = m ? m.name : 'Total';
+        }
+
+        renderDonut(cats, total);
+        renderCategoryListHome(cats, total);
+    }
+
+    function renderDonut(cats, total) {
+        const segs = $('#donut-segments');
+        segs.innerHTML = '';
+        if (!cats.length || total <= 0) return;
+
+        const r = 72;
+        const C = 2 * Math.PI * r;
+        let acc = 0;
+        for (const c of cats) {
+            const len = (c.total / total) * C;
+            const off = -acc;
+            const path = `<circle class="donut-segment" cx="100" cy="100" r="${r}"
+                stroke="${c.color || '#3FBF67'}"
+                stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}"
+                stroke-dashoffset="${off.toFixed(2)}" />`;
+            segs.insertAdjacentHTML('beforeend', path);
+            acc += len;
+        }
+    }
+
+    function renderCategoryListHome(cats, total) {
+        const list = $('#category-list');
+        list.innerHTML = '';
+        if (!cats.length) {
+            list.innerHTML = `<div class="muted" style="text-align:center;padding:24px;">Sem ${state.homeTab === 'income' ? 'renda' : 'despesas'} no período.</div>`;
+            return;
+        }
+        for (const c of cats) {
+            const pct = total > 0 ? Math.round((c.total / total) * 100) : 0;
+            const row = document.createElement('div');
+            row.className = 'row-item';
+            row.innerHTML = `
+                ${catIconHTML(c)}
+                <div class="name">${escapeHTML(c.name)}</div>
+                <div class="pct">${pct}%</div>
+                <div class="amt">${fmtBRL(c.total)}</div>`;
+            row.addEventListener('click', () => {
+                state.txFilter = {
+                    type: state.homeTab,
+                    memberId: state.accountFilterId !== 'total' ? state.accountFilterId : '',
+                    from: periodRange().from,
+                    to: periodRange().to,
+                    categoryId: c.category_id,
+                    categoryName: c.name
+                };
+                $('#tx-list-title').textContent = c.name;
+                showScreen('transactions');
+                renderTransactions();
+            });
+            list.appendChild(row);
+        }
+    }
+
+    // ============== Lista de Transações ==============
+    function renderTransactions() {
+        const f = state.txFilter || {};
+        const list = $('#transactions-list');
+        list.innerHTML = '';
+
+        const filters = {};
+        if (f.type && f.type !== 'all') filters.type = f.type;
+        if (f.memberId) filters.memberId = f.memberId;
+        if (f.from) filters.from = f.from;
+        if (f.to) filters.to = f.to;
+        if (f.categoryId) filters.categoryId = f.categoryId;
+
+        const summary = [];
+        if (f.type && f.type !== 'all') summary.push(f.type === 'income' ? 'Renda' : 'Despesas');
+        if (f.memberId) {
+            const m = FinDB.members.list().find(x => x.id === f.memberId);
+            if (m) summary.push('Membro: ' + m.name);
+        }
+        if (f.from || f.to) summary.push((f.from || '...') + ' a ' + (f.to || '...'));
+        if (f.categoryName) summary.push('Cat.: ' + f.categoryName);
+        $('#tx-filter-summary').textContent = summary.join('   ·   ');
+
+        const txs = FinDB.tx.list(filters);
+        if (!txs.length) {
+            list.innerHTML = `<div class="muted" style="text-align:center;padding:24px;">Nenhuma transação encontrada.</div>`;
+            return;
+        }
+        const cats = indexBy(FinDB.categories.list(), 'id');
+        const members = indexBy(FinDB.members.list(), 'id');
+        for (const t of txs) {
+            const cat = cats[t.category_id];
+            const member = members[t.payer_id];
+            const splits = FinDB.tx.get(t.id).splits;
+            const row = document.createElement('div');
+            row.className = 'row-item transaction-row';
+            row.innerHTML = `
+                ${catIconHTML(cat || { color: '#4a5751', icon: 'help' })}
+                <div>
+                    <div class="name">${escapeHTML((cat && cat.name) || 'Sem categoria')}${splits.length ? '<span class="split-badge">dividida</span>' : ''}</div>
+                    <div class="meta">${escapeHTML(member ? member.name : '?')} · ${parseISO(t.date).toLocaleDateString('pt-BR')}${t.comment ? ' · ' + escapeHTML(t.comment) : ''}</div>
+                </div>
+                <div class="amt ${t.type}">${t.type === 'income' ? '+' : '-'} ${fmtBRL(t.amount)}</div>`;
+            row.addEventListener('click', () => openTxForm(t.id));
+            list.appendChild(row);
+        }
+    }
+
+    function indexBy(arr, key) {
+        const o = {};
+        for (const x of arr) o[x[key]] = x;
+        return o;
+    }
+    function escapeHTML(s) {
+        return String(s || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[m]);
+    }
+
+    // ============== Form de Transação ==============
+    function openTxForm(id) {
+        const f = state.txForm;
+        if (id) {
+            const tx = FinDB.tx.get(id);
+            f.id = tx.id;
+            f.type = tx.type;
+            f.amount = Number(tx.amount);
+            f.payerId = tx.payer_id;
+            f.categoryId = tx.category_id;
+            f.date = tx.date;
+            f.comment = tx.comment || '';
+            f.tags = tx.tags.map(t => t.name);
+            if (tx.splits.length) {
+                f.splitMode = tx.splits.every(s => s.percent != null) ? 'percent' : 'equal';
+                f.splits = tx.splits.map(s => ({ memberId: s.member_id, share: s.share, percent: s.percent, checked: true }));
+            } else {
+                f.splitMode = 'none';
+                f.splits = [];
+            }
+            $('#tx-form-title').textContent = 'Editar transação';
+            $('#btn-tx-delete').hidden = false;
+        } else {
+            f.id = null;
+            f.type = state.homeTab;
+            f.amount = 0;
+            f.payerId = null;
+            f.categoryId = null;
+            f.date = isoDate(new Date());
+            f.comment = '';
+            f.tags = [];
+            f.splitMode = 'none';
+            f.splits = [];
+            $('#tx-form-title').textContent = 'Adicionar transações';
+            $('#btn-tx-delete').hidden = true;
+        }
+        renderTxForm();
+        showScreen('tx-form');
+    }
+
+    function renderTxForm() {
+        const f = state.txForm;
+
+        $$('#screen-tx-form .tab').forEach(b => b.classList.toggle('active', b.dataset.txTab === f.type));
+
+        $('#tx-amount').value = f.amount ? String(Number(f.amount)).replace('.', ',') : '0';
+        $('#tx-amount').classList.toggle('income', f.type === 'income');
+
+        const member = f.payerId ? FinDB.members.list().find(m => m.id === f.payerId) : null;
+        $('#tx-account-select').textContent = member ? member.name : 'Não selecionado';
+        $('#tx-account-select').style.color = member ? 'var(--primary-2)' : 'var(--danger)';
+
+        // categorias por tipo
+        const grid = $('#tx-cat-grid');
+        grid.innerHTML = '';
+        const cats = FinDB.categories.list(f.type);
+        for (const c of cats) {
+            const tile = document.createElement('button');
+            tile.type = 'button';
+            tile.className = 'cat-tile' + (f.categoryId === c.id ? ' selected' : '');
+            tile.innerHTML = `${catIconHTML(c)}<span>${escapeHTML(c.name)}</span>`;
+            tile.addEventListener('click', () => {
+                f.categoryId = c.id;
+                renderTxForm();
+            });
+            grid.appendChild(tile);
+        }
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'cat-tile';
+        more.innerHTML = `<span class="cat-icon" style="background:#9aa099">${iconHTML('more')}</span><span>Mais</span>`;
+        more.addEventListener('click', () => {
+            state.catForm = { id: null, name: '', type: f.type, icon: 'help', color: '#3FBF67', budget: null };
+            openCategoryForm();
+        });
+        grid.appendChild(more);
+
+        // datas (ontem / antier / hoje / calendar)
+        const dr = $('#tx-date-row');
+        dr.innerHTML = '';
+        const today = new Date();
+        const dates = [
+            { d: new Date(today),                                   labelTop: today.getDate() + '/' + (today.getMonth()+1), labelBottom: 'hoje' },
+            { d: new Date(new Date().setDate(today.getDate()-1)),   labelTop: '',       labelBottom: 'ontem' },
+            { d: new Date(new Date().setDate(today.getDate()-2)),   labelTop: '',       labelBottom: 'anteontem' }
+        ];
+        for (const dt of dates) {
+            dt.labelTop = dt.labelTop || (dt.d.getDate() + '/' + (dt.d.getMonth()+1));
+            const iso = isoDate(dt.d);
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'date-pill' + (f.date === iso ? ' active' : '');
+            btn.innerHTML = `${dt.labelTop}<span class="small">${dt.labelBottom}</span>`;
+            btn.addEventListener('click', () => { f.date = iso; renderTxForm(); });
+            dr.appendChild(btn);
+        }
+        const calBtn = document.createElement('button');
+        calBtn.type = 'button';
+        calBtn.className = 'date-pill calendar';
+        calBtn.innerHTML = svg('M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14v10zM7 12h5v5H7v-5z', 22);
+        calBtn.addEventListener('click', () => {
+            const inp = document.createElement('input');
+            inp.type = 'date';
+            inp.value = f.date;
+            inp.style.position = 'fixed';
+            inp.style.opacity = '0';
+            document.body.appendChild(inp);
+            inp.addEventListener('change', () => { f.date = inp.value; document.body.removeChild(inp); renderTxForm(); });
+            inp.addEventListener('blur', () => setTimeout(() => inp.remove(), 0));
+            inp.click();
+            inp.focus();
+        });
+        dr.appendChild(calBtn);
+
+        // splits — só aparece quando há mais de 1 membro e for despesa
+        const showSplit = f.type === 'expense' && FinDB.members.list().length > 1;
+        $('#tx-split-field').hidden = !showSplit;
+        if (showSplit) {
+            if (f.splitMode === 'none') $('#tx-split-summary').textContent = 'Não dividir (paga 100%)';
+            else if (f.splitMode === 'equal') {
+                const n = f.splits.filter(s => s.checked).length;
+                $('#tx-split-summary').textContent = `Igual entre ${n} membro(s)`;
+            } else {
+                $('#tx-split-summary').textContent = 'Percentual personalizado';
+            }
+        }
+
+        // tags
+        const tl = $('#tx-tag-list');
+        tl.innerHTML = '';
+        for (const name of f.tags) {
+            const chip = document.createElement('span');
+            chip.className = 'chip solid';
+            chip.innerHTML = `${escapeHTML(name)} <span class="x">×</span>`;
+            chip.querySelector('.x').addEventListener('click', (e) => {
+                e.stopPropagation();
+                f.tags = f.tags.filter(x => x !== name);
+                renderTxForm();
+            });
+            tl.appendChild(chip);
+        }
+
+        $('#tx-comment').value = f.comment || '';
+        $('#tx-comment-count').textContent = String((f.comment || '').length);
+    }
+
+    async function saveTxForm() {
+        const f = state.txForm;
+        const amount = parseFloat(String($('#tx-amount').value || '0').replace(',', '.')) || 0;
+        if (!amount || amount <= 0) { toast('Informe um valor válido.'); return; }
+        if (!f.payerId) { toast('Selecione quem ' + (f.type === 'income' ? 'recebeu' : 'pagou') + '.'); return; }
+        if (!f.categoryId) { toast('Selecione uma categoria.'); return; }
+
+        f.amount = amount;
+        f.comment = $('#tx-comment').value || '';
+
+        // splits: derivar a lista final
+        let finalSplits = [];
+        if (f.type === 'expense' && f.splitMode !== 'none' && f.splits.length) {
+            const checked = f.splits.filter(s => s.checked);
+            if (checked.length) {
+                if (f.splitMode === 'equal') {
+                    const sh = round2(amount / checked.length);
+                    finalSplits = checked.map(s => ({ memberId: s.memberId, share: sh, percent: round2(100 / checked.length) }));
+                    // ajusta soma
+                    const diff = round2(amount - finalSplits.reduce((s, x) => s + x.share, 0));
+                    if (finalSplits.length) finalSplits[0].share = round2(finalSplits[0].share + diff);
+                } else {
+                    const totalPct = checked.reduce((s, x) => s + (Number(x.percent) || 0), 0);
+                    if (Math.abs(totalPct - 100) > 0.5) { toast('A soma dos percentuais deve ser 100%.'); return; }
+                    finalSplits = checked.map(s => ({ memberId: s.memberId, share: round2(amount * (Number(s.percent) || 0) / 100), percent: Number(s.percent) }));
+                }
+            }
+        }
+
+        try {
+            if (f.id) {
+                await FinDB.tx.update(f.id, {
+                    type: f.type, amount, payerId: f.payerId, categoryId: f.categoryId,
+                    date: f.date, comment: f.comment, splits: finalSplits, tags: f.tags
+                });
+                toast('Transação atualizada.');
+            } else {
+                await FinDB.tx.create({
+                    type: f.type, amount, payerId: f.payerId, categoryId: f.categoryId,
+                    date: f.date, comment: f.comment, splits: finalSplits, tags: f.tags
+                });
+                toast('Transação adicionada.');
+            }
+            showScreen('home');
+            renderHome();
+            renderTransactions();
+            renderAccounts();
+        } catch (e) {
+            console.error(e);
+            toast('Erro: ' + (e.message || e));
+        }
+    }
+    function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+
+    // ============== Splits sheet ==============
+    function openSplitSheet() {
+        const f = state.txForm;
+        const members = FinDB.members.list();
+        if (!members.length) { toast('Cadastre membros antes.'); return; }
+
+        // se vazio, popula com todos os membros
+        if (!f.splits.length || f.splits.length !== members.length) {
+            const prev = indexBy(f.splits, 'memberId');
+            f.splits = members.map(m => ({
+                memberId: m.id,
+                share: prev[m.id] ? prev[m.id].share : 0,
+                percent: prev[m.id] && prev[m.id].percent != null ? prev[m.id].percent : round2(100 / members.length),
+                checked: prev[m.id] ? prev[m.id].checked : (f.splitMode !== 'none')
+            }));
+        }
+        $$('#split-mode button').forEach(b => b.classList.toggle('active', b.dataset.mode === f.splitMode));
+        renderSplitList();
+        openSheet('sheet-split');
+    }
+
+    function renderSplitList() {
+        const f = state.txForm;
+        const list = $('#split-list');
+        list.innerHTML = '';
+        const members = FinDB.members.list();
+        const amount = parseFloat(String($('#tx-amount').value || '0').replace(',', '.')) || 0;
+
+        for (const m of members) {
+            const s = f.splits.find(x => x.memberId === m.id) || { memberId: m.id, share: 0, percent: 0, checked: false };
+            const row = document.createElement('div');
+            row.className = 'split-row' + (s.checked ? ' checked' : '');
+            const inputDisabled = f.splitMode !== 'percent' ? 'disabled' : '';
+            row.innerHTML = `
+                <span class="cat-icon" style="background:${m.color || '#3FBF67'};width:32px;height:32px">${iconHTML(m.icon || 'user', 18)}</span>
+                <div>
+                    <div class="name">${escapeHTML(m.name)}</div>
+                    <div class="muted" style="font-size:12px">
+                        <span class="check">${s.checked ? '✓' : ''}</span>
+                        ${f.splitMode === 'equal' && s.checked ? fmtBRL(amount / Math.max(1, f.splits.filter(x=>x.checked).length)) : ''}
+                        ${f.splitMode === 'percent' && s.checked ? fmtBRL((Number(s.percent) || 0) * amount / 100) : ''}
+                    </div>
+                </div>
+                <input type="number" min="0" max="100" step="0.01" placeholder="%" value="${s.percent || ''}" ${inputDisabled} />`;
+            row.addEventListener('click', (ev) => {
+                if (ev.target.tagName === 'INPUT') return;
+                if (f.splitMode === 'none') return;
+                s.checked = !s.checked;
+                if (!f.splits.find(x => x.memberId === m.id)) f.splits.push(s);
+                renderSplitList();
+            });
+            const inp = row.querySelector('input');
+            inp.addEventListener('input', () => {
+                s.percent = parseFloat(inp.value) || 0;
+                if (!f.splits.find(x => x.memberId === m.id)) f.splits.push(s);
+                updateSplitTotal();
+            });
+            list.appendChild(row);
+        }
+        updateSplitTotal();
+    }
+
+    function updateSplitTotal() {
+        const f = state.txForm;
+        const tot = $('#split-total');
+        if (f.splitMode !== 'percent') { tot.textContent = ''; return; }
+        const sum = f.splits.filter(s => s.checked).reduce((s, x) => s + (Number(x.percent) || 0), 0);
+        tot.innerHTML = `Soma: <strong style="color:${Math.abs(sum-100)<0.5?'var(--primary-2)':'var(--warn)'}">${sum.toFixed(2)}%</strong> (precisa ser 100%)`;
+    }
+
+    // ============== Accounts (Members) ==============
+    function renderAccounts() {
+        const total = FinDB.members.list().reduce((s, m) => s + FinDB.tx.balance(m.id, {}), 0);
+        $('#accounts-total').textContent = fmtBRL(total);
+
+        const list = $('#accounts-list');
+        list.innerHTML = '';
+        const members = FinDB.members.list();
+        if (!members.length) {
+            list.innerHTML = `<div class="muted" style="text-align:center;padding:18px">Adicione membros (família) usando o botão +.</div>`;
+            return;
+        }
+        for (const m of members) {
+            const row = document.createElement('div');
+            row.className = 'row-item';
+            const balance = FinDB.tx.balance(m.id, {});
+            row.innerHTML = `
+                <span class="cat-icon" style="background:${m.color || '#3FBF67'}">${iconHTML(m.icon || 'user', 22)}</span>
+                <div class="name">${escapeHTML(m.name)}</div>
+                <div class="pct"></div>
+                <div class="amt">${fmtBRL(balance)}</div>`;
+            row.addEventListener('click', () => openMemberForm(m.id));
+            list.appendChild(row);
+        }
+    }
+
+    function openMemberForm(id) {
+        const mem = state.memForm;
+        if (id) {
+            const m = FinDB.members.list().find(x => x.id === id);
+            mem.id = m.id; mem.name = m.name; mem.icon = m.icon || 'user'; mem.color = m.color || '#3FBF67';
+            $('#account-form-title').textContent = 'Editar membro';
+            $('#btn-account-delete').hidden = false;
+        } else {
+            mem.id = null; mem.name = ''; mem.icon = 'user'; mem.color = '#3FBF67';
+            $('#account-form-title').textContent = 'Criar conta / membro';
+            $('#btn-account-delete').hidden = true;
+        }
+        $('#account-name').value = mem.name;
+        const refreshMemberPickers = () => {
+            renderIconGrid('#account-icon-grid', mem.icon, (k) => { mem.icon = k; refreshMemberPickers(); });
+            renderColorRow('#account-color-row', mem.color, (c) => { mem.color = c; refreshMemberPickers(); });
+        };
+        refreshMemberPickers();
+        showScreen('account-form');
+    }
+
+    async function saveMemberForm() {
+        const mem = state.memForm;
+        mem.name = ($('#account-name').value || '').trim();
+        if (!mem.name) { toast('Informe o nome.'); return; }
+        try {
+            if (mem.id) await FinDB.members.update(mem.id, { name: mem.name, icon: mem.icon, color: mem.color });
+            else await FinDB.members.create({ name: mem.name, icon: mem.icon, color: mem.color });
+            toast('Salvo.');
+            showScreen('accounts');
+            renderAll();
+        } catch (e) { toast('Erro: ' + (e.message || e)); }
+    }
+
+    async function deleteMember() {
+        const mem = state.memForm;
+        if (!mem.id) return;
+        const ok = await confirmAction('Apagar membro', 'Tem certeza? Esta ação não pode ser desfeita.');
+        if (!ok) return;
+        try { await FinDB.members.remove(mem.id); toast('Apagado.'); showScreen('accounts'); renderAll(); }
+        catch (e) { toast(e.message || e); }
+    }
+
+    // ============== Categorias screen ==============
+    function renderCategoriesScreen() {
+        $$('#screen-categories .tab').forEach(b => b.classList.toggle('active', b.dataset.catTab === state.catTab));
+        const list = $('#categories-list');
+        list.innerHTML = '';
+        const cats = FinDB.categories.list(state.catTab);
+        for (const c of cats) {
+            const row = document.createElement('div');
+            row.className = 'row-item';
+            row.innerHTML = `
+                ${catIconHTML(c)}
+                <div class="name">${escapeHTML(c.name)}</div>
+                <div class="pct">${c.budget ? 'Orç.' : ''}</div>
+                <div class="amt">${c.budget ? fmtBRL(c.budget) : ''}</div>`;
+            row.addEventListener('click', () => openCategoryForm(c.id));
+            list.appendChild(row);
+        }
+        if (!cats.length) {
+            list.innerHTML = `<div class="muted" style="text-align:center;padding:18px">Sem categorias. Use + para criar.</div>`;
+        }
+    }
+
+    function openCategoryForm(id) {
+        const cf = state.catForm;
+        if (id) {
+            const c = FinDB.categories.list().find(x => x.id === id);
+            cf.id = c.id; cf.name = c.name; cf.type = c.type;
+            cf.icon = c.icon || 'help'; cf.color = c.color || '#3FBF67'; cf.budget = c.budget;
+            $('#category-form-title').textContent = 'Editar categoria';
+            $('#btn-category-delete').hidden = false;
+        } else {
+            cf.id = null;
+            if (!cf.type) cf.type = 'expense';
+            cf.name = ''; cf.icon = 'help'; cf.color = '#3FBF67'; cf.budget = null;
+            $('#category-form-title').textContent = 'Criar categoria';
+            $('#btn-category-delete').hidden = true;
+        }
+        $('#category-name').value = cf.name;
+        $$('input[name="cat-type"]').forEach(r => r.checked = r.value === cf.type);
+        $('#cat-budget-label').textContent = cf.type === 'income' ? 'Renda planejada' : 'Despesa planejada';
+        $('#category-budget').value = cf.budget != null ? cf.budget : '';
+        const refreshCatPickers = () => {
+            renderIconGrid('#category-icon-grid', cf.icon, (k) => { cf.icon = k; refreshCatPickers(); });
+            renderColorRow('#category-color-row', cf.color, (c) => { cf.color = c; refreshCatPickers(); });
+        };
+        refreshCatPickers();
+        showScreen('category-form');
+    }
+
+    async function saveCategoryForm() {
+        const cf = state.catForm;
+        cf.name = ($('#category-name').value || '').trim();
+        if (!cf.name) { toast('Informe o nome.'); return; }
+        cf.type = $$('input[name="cat-type"]').find(r => r.checked).value;
+        const b = $('#category-budget').value;
+        cf.budget = b === '' ? null : Number(b);
+        try {
+            if (cf.id) await FinDB.categories.update(cf.id, cf);
+            else await FinDB.categories.create(cf);
+            toast('Salvo.');
+            showScreen('categories');
+            renderAll();
+        } catch (e) { toast('Erro: ' + (e.message || e)); }
+    }
+
+    async function deleteCategoryForm() {
+        const cf = state.catForm;
+        if (!cf.id) return;
+        const ok = await confirmAction('Apagar categoria', 'As transações que usam esta categoria ficarão sem categoria.');
+        if (!ok) return;
+        try { await FinDB.categories.remove(cf.id); toast('Apagado.'); showScreen('categories'); renderAll(); }
+        catch (e) { toast(e.message || e); }
+    }
+
+    // ============== Icon / Color pickers ==============
+    function renderIconGrid(sel, current, onPick) {
+        const root = $(sel);
+        root.innerHTML = '';
+        for (const k of ALL_ICON_KEYS) {
+            const tile = document.createElement('button');
+            tile.type = 'button';
+            tile.className = 'cat-tile' + (k === current ? ' selected' : '');
+            tile.innerHTML = `<span class="cat-icon" style="background:rgba(255,255,255,.1);color:#fff">${iconHTML(k, 22)}</span>`;
+            tile.addEventListener('click', () => onPick(k));
+            root.appendChild(tile);
+        }
+    }
+    function renderColorRow(sel, current, onPick) {
+        const root = $(sel);
+        root.innerHTML = '';
+        for (const c of COLORS) {
+            const dot = document.createElement('button');
+            dot.type = 'button';
+            dot.className = 'color-dot' + (c === current ? ' selected' : '');
+            dot.style.background = c;
+            dot.addEventListener('click', () => onPick(c));
+            root.appendChild(dot);
+        }
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'color-dot';
+        more.style.background = '#9aa';
+        more.title = 'Mais cores';
+        more.textContent = '+';
+        more.addEventListener('click', () => {
+            const inp = document.createElement('input');
+            inp.type = 'color';
+            inp.value = current || '#3FBF67';
+            inp.addEventListener('change', () => onPick(inp.value));
+            inp.click();
+        });
+        root.appendChild(more);
+    }
+
+    // ============== Account picker (home + tx form) ==============
+    let _pendingAccountId = null;
+    function openHomeAccountPicker() {
+        const list = $('#account-picker-list');
+        list.innerHTML = '';
+        _pendingAccountId = state.accountFilterId;
+
+        const totalAmount = FinDB.members.list().reduce((s, m) => s + FinDB.tx.balance(m.id, {}), 0);
+        const totalRow = document.createElement('div');
+        totalRow.className = 'picker-row' + (_pendingAccountId === 'total' ? ' selected' : '');
+        totalRow.dataset.pickId = 'total';
+        totalRow.innerHTML = `
+            <span class="radio-dot"></span>
+            <span class="cat-icon sm" style="background:#2a4a3a;color:#fff">${iconHTML('wallet', 18)}</span>
+            <div><div class="name">Total</div></div>
+            <div class="amount">${fmtBRL(totalAmount)}</div>`;
+        list.appendChild(totalRow);
+
+        for (const m of FinDB.members.list()) {
+            const row = document.createElement('div');
+            const bal = FinDB.tx.balance(m.id, {});
+            row.className = 'picker-row' + (_pendingAccountId === m.id ? ' selected' : '');
+            row.dataset.pickId = m.id;
+            row.innerHTML = `
+                <span class="radio-dot"></span>
+                <span class="cat-icon sm" style="background:${m.color || '#3FBF67'}">${iconHTML(m.icon || 'user', 18)}</span>
+                <div><div class="name">${escapeHTML(m.name)}</div></div>
+                <div class="amount">${fmtBRL(bal)}</div>`;
+            list.appendChild(row);
+        }
+
+        list.onclick = (e) => {
+            const row = e.target.closest('.picker-row');
+            if (!row) return;
+            $$('#account-picker-list .picker-row').forEach(r => r.classList.remove('selected'));
+            row.classList.add('selected');
+            _pendingAccountId = row.dataset.pickId;
+        };
+
+        openSheet('sheet-account');
+    }
+    function confirmHomeAccountPicker() {
+        if (_pendingAccountId) state.accountFilterId = _pendingAccountId;
+        closeSheet('sheet-account');
+        renderHome();
+    }
+
+    function openTxAccountPicker() {
+        const list = $('#tx-account-picker');
+        list.innerHTML = '';
+        const members = FinDB.members.list();
+        if (!members.length) {
+            list.innerHTML = `<div class="muted" style="padding:12px">Cadastre membros em "Contas" antes.</div>`;
+        }
+        for (const m of members) {
+            const row = document.createElement('div');
+            row.className = 'picker-row' + (state.txForm.payerId === m.id ? ' selected' : '');
+            row.innerHTML = `
+                <span class="radio-dot"></span>
+                <span class="cat-icon sm" style="background:${m.color || '#3FBF67'}">${iconHTML(m.icon || 'user', 18)}</span>
+                <div><div class="name">${escapeHTML(m.name)}</div></div>
+                <div></div>`;
+            row.addEventListener('click', () => {
+                state.txForm.payerId = m.id;
+                closeSheet('sheet-tx-account');
+                renderTxForm();
+            });
+            list.appendChild(row);
+        }
+        openSheet('sheet-tx-account');
+    }
+
+    // ============== Transferências ==============
+    function renderTransfers() {
+        const list = $('#transfers-list');
+        list.innerHTML = '';
+        const trs = FinDB.transfers.list();
+        if (!trs.length) {
+            list.innerHTML = `<div class="muted" style="text-align:center;padding:18px">Sem transferências.</div>`;
+            return;
+        }
+        for (const t of trs) {
+            const row = document.createElement('div');
+            row.className = 'row-item transaction-row';
+            row.innerHTML = `
+                <span class="cat-icon" style="background:#2a4a3a;color:var(--primary-2)">${iconHTML('chart', 20)}</span>
+                <div>
+                    <div class="name">${escapeHTML(t.from_name || '?')} → ${escapeHTML(t.to_name || '?')}</div>
+                    <div class="meta">${parseISO(t.date).toLocaleDateString('pt-BR')}${t.comment ? ' · ' + escapeHTML(t.comment) : ''}</div>
+                </div>
+                <div class="amt">${fmtBRL(t.amount)}</div>`;
+            row.addEventListener('click', async () => {
+                const ok = await confirmAction('Apagar transferência?', '');
+                if (ok) { await FinDB.transfers.remove(t.id); renderTransfers(); renderAccounts(); }
+            });
+            list.appendChild(row);
+        }
+    }
+
+    function openTransferSheet() {
+        const members = FinDB.members.list();
+        if (members.length < 2) { toast('Cadastre pelo menos 2 membros.'); return; }
+        const fromSel = $('#transfer-from');
+        const toSel = $('#transfer-to');
+        fromSel.innerHTML = members.map(m => `<option value="${m.id}">${escapeHTML(m.name)}</option>`).join('');
+        toSel.innerHTML = members.map(m => `<option value="${m.id}">${escapeHTML(m.name)}</option>`).join('');
+        toSel.value = members[1].id;
+        $('#transfer-amount').value = '';
+        openSheet('sheet-transfer');
+    }
+    async function saveTransfer() {
+        const from = $('#transfer-from').value;
+        const to = $('#transfer-to').value;
+        const amount = parseFloat($('#transfer-amount').value || '0');
+        if (!from || !to || from === to) { toast('Selecione duas pessoas distintas.'); return; }
+        if (!amount || amount <= 0) { toast('Valor inválido.'); return; }
+        try {
+            await FinDB.transfers.create({ fromId: from, toId: to, amount, date: isoDate(new Date()) });
+            toast('Transferência criada.');
+            closeSheet('sheet-transfer');
+            renderAccounts();
+            renderTransfers();
+        } catch (e) { toast(e.message || e); }
+    }
+
+    // ============== Famílias (lista do servidor) ==============
+    async function renderFamiliesScreen() {
+        const list = $('#families-list');
+        list.innerHTML = '';
+        const fams = state.serverFamilies || [];
+        const cur = await FinDB.getCurrentFamilyId();
+        if (!fams.length) {
+            list.innerHTML = '<div class="muted" style="text-align:center;padding:24px;">Nenhuma família. Crie a primeira no botão +.</div>';
+            return;
+        }
+        for (const f of fams) {
+            const row = document.createElement('div');
+            row.className = 'family-row';
+            row.innerHTML = `
+                <span class="icon-wrap">${iconHTML('home', 20)}</span>
+                <div>
+                    <div class="name">${escapeHTML(f.name)}${f.id === cur ? '<span class="pill">ATUAL</span>' : ''}<span class="row-badge ${f.role==='owner'?'':'warn'}">${f.role}</span></div>
+                    <div class="meta">${escapeHTML(f.role)}</div>
+                </div>
+                <button class="menu-btn" data-action="open" title="Selecionar">${iconHTML('chart', 18)}</button>`;
+            row.addEventListener('click', async () => {
+                if (f.id === cur) return;
+                await FinDB.openFamily(f.id, { name: f.name, role: f.role });
+                state.currentFamily = f;
+                try { await FinDB.sync.pull(f.id); } catch {}
+                await FinDB.seedDefaultsIfEmpty();
+                renderAll();
+                showScreen('home');
+                toast('Família selecionada: ' + f.name);
+            });
+            list.appendChild(row);
+        }
+    }
+
+    function openFamilyCreateSheet() {
+        $('#sheet-family-title').textContent = 'Nova família';
+        $('#family-name-input').value = '';
+        openSheet('sheet-family');
+    }
+    async function saveFamily() {
+        const name = ($('#family-name-input').value || '').trim();
+        if (!name) { toast('Informe o nome.'); return; }
+        try {
+            const r = await FinAuth.createFamily(name);
+            // recarrega lista do servidor e abre a nova familia
+            const me = await FinAuth.me();
+            state.user = me.user;
+            await reconcileFamiliesFromServer(me.families);
+            state.serverFamilies = me.families;
+            const created = me.families.find(f => f.id === r.family.id) || r.family;
+            await FinDB.openFamily(created.id, { name: created.name, role: created.role });
+            state.currentFamily = created;
+            await FinDB.seedDefaultsIfEmpty();
+            closeSheet('sheet-family');
+            renderAll();
+            await renderFamiliesScreen();
+            toast('Família criada.');
+            showScreen('home');
+        } catch (e) { toast(e.message || e); }
+    }
+
+    // ============== Export local (backup) ==============
+    async function exportFamily() {
+        try {
+            const bytes = FinDB.exportCurrent();
+            const fams = state.serverFamilies;
+            const cur = await FinDB.getCurrentFamilyId();
+            const fam = fams.find(f => f.id === cur);
+            const blob = new Blob([bytes], { type: 'application/x-sqlite3' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = (fam ? fam.name : 'finmanager') + '.db';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            URL.revokeObjectURL(url);
+            toast('Backup local exportado.');
+        } catch (e) { toast('Erro: ' + (e.message || e)); }
+    }
+    function importFamily() {
+        toast('Importar .db não disponível — agora as famílias vivem no servidor. Convide-se em outra família ou crie uma nova.');
+    }
+
+    // ============== Filtros (lista de transações) ==============
+    function openFiltersSheet() {
+        const memSel = $('#filter-member');
+        memSel.innerHTML = `<option value="">Todos</option>` + FinDB.members.list().map(m => `<option value="${m.id}">${escapeHTML(m.name)}</option>`).join('');
+        memSel.value = state.txFilter.memberId || '';
+        $('#filter-type').value = state.txFilter.type || 'all';
+        $('#filter-from').value = state.txFilter.from || '';
+        $('#filter-to').value = state.txFilter.to || '';
+        openSheet('sheet-filters');
+    }
+    function applyFilters() {
+        state.txFilter = {
+            memberId: $('#filter-member').value,
+            type: $('#filter-type').value,
+            from: $('#filter-from').value,
+            to: $('#filter-to').value,
+            categoryId: '',
+            categoryName: ''
+        };
+        $('#tx-list-title').textContent = 'Transações';
+        closeSheet('sheet-filters');
+        renderTransactions();
+    }
+
+    // ============== Tags ==============
+    function openTagSheet() {
+        $('#tag-input').value = '';
+        const sug = $('#tag-suggest');
+        sug.innerHTML = '';
+        for (const t of FinDB.tags.list()) {
+            const c = document.createElement('span');
+            c.className = 'chip solid';
+            c.textContent = t.name;
+            c.addEventListener('click', () => {
+                $('#tag-input').value = t.name;
+            });
+            sug.appendChild(c);
+        }
+        openSheet('sheet-tag');
+    }
+    function addTag() {
+        const v = ($('#tag-input').value || '').trim();
+        if (!v) return;
+        if (!state.txForm.tags.includes(v)) state.txForm.tags.push(v);
+        closeSheet('sheet-tag');
+        renderTxForm();
+    }
+
+    // ============== Calculadora ==============
+    function openCalculator() {
+        const cur = parseFloat(String($('#tx-amount').value || '0').replace(',', '.')) || 0;
+        const v = prompt('Calculadora — digite uma expressão (ex.: 10+15*2):', String(cur));
+        if (!v) return;
+        try {
+            const safe = v.replace(/,/g, '.').replace(/[^0-9+\-*/(). ]/g, '');
+            // eslint-disable-next-line no-new-func
+            const result = Function('"use strict"; return (' + safe + ')')();
+            if (Number.isFinite(result)) {
+                state.txForm.amount = result;
+                $('#tx-amount').value = String(result).replace('.', ',');
+            }
+        } catch (e) { toast('Expressão inválida.'); }
+    }
+
+    // ============== Eventos globais (wiring) ==============
+    function wireGlobalEvents() {
+        $('#btn-menu').addEventListener('click', openDrawer);
+        $$('[data-open-drawer]').forEach(b => b.addEventListener('click', openDrawer));
+        $('#drawer-backdrop').addEventListener('click', closeDrawer);
+        $('#sheet-backdrop').addEventListener('click', closeAllSheets);
+
+        // drawer nav
+        $$('#drawer .drawer-nav button').forEach(b => b.addEventListener('click', async () => {
+            const nav = b.dataset.nav;
+            closeDrawer();
+            switch (nav) {
+                case 'home':         showScreen('home'); break;
+                case 'transactions':
+                    state.txFilter = { type: 'all', memberId: '', from: '', to: '', categoryId: '', categoryName: '' };
+                    $('#tx-list-title').textContent = 'Transações';
+                    showScreen('transactions'); renderTransactions(); break;
+                case 'accounts':     showScreen('accounts'); renderAccounts(); break;
+                case 'categories':   showScreen('categories'); renderCategoriesScreen(); break;
+                case 'families':     showScreen('families'); await renderFamiliesScreen(); break;
+                case 'family-manage':await openFamilyManage(); break;
+                case 'export':       await exportFamily(); break;
+                case 'import':       importFamily(); break;
+                case 'sync':
+                    toast('Sincronizando...');
+                    try { const r = await FinDB.sync.full(); renderAll(); toast('Sincronizado.'); }
+                    catch (e) { toast('Falha na sincronização: ' + (e.message || e)); }
+                    break;
+                case 'logout': {
+                    const ok = await confirmAction('Sair', 'Deseja sair da sua conta? Os dados ficam no servidor — você pode entrar novamente quando quiser.');
+                    if (ok) await logoutAndRestart();
+                    break;
+                }
+            }
+        }));
+
+        // back button
+        $$('[data-back]').forEach(b => b.addEventListener('click', () => {
+            const cur = state.currentScreen;
+            if (['tx-form','category-form','account-form'].includes(cur)) {
+                showScreen(prevScreenForForm(cur));
+            } else if (cur === 'transfers') {
+                showScreen('accounts'); renderAccounts();
+            } else if (cur === 'families' || cur === 'family-manage') {
+                showScreen('home');
+            } else {
+                showScreen('home');
+            }
+        }));
+
+        // tabs home
+        $$('#screen-home .tab').forEach(b => b.addEventListener('click', () => {
+            state.homeTab = b.dataset.tab; renderHome();
+        }));
+        // periods
+        $$('#screen-home .period').forEach(b => b.addEventListener('click', () => {
+            state.period = b.dataset.period;
+            if (state.period === 'custom') {
+                $('#period-from').value = state.periodCustom ? state.periodCustom.from : '';
+                $('#period-to').value = state.periodCustom ? state.periodCustom.to : '';
+                openSheet('sheet-period');
+            } else {
+                renderHome();
+            }
+        }));
+        $('#period-prev').addEventListener('click', () => shiftPeriod(-1));
+        $('#period-next').addEventListener('click', () => shiftPeriod(1));
+        $('#btn-period-apply').addEventListener('click', () => {
+            const f = $('#period-from').value, t = $('#period-to').value;
+            if (!f || !t) { toast('Informe as duas datas.'); return; }
+            state.periodCustom = { from: f, to: t };
+            closeSheet('sheet-period');
+            renderHome();
+        });
+
+        // FAB add transaction (home)
+        $('#btn-add-tx').addEventListener('click', () => openTxForm(null));
+
+        // home account pill
+        $('#btn-account-pill').addEventListener('click', openHomeAccountPicker);
+        $('#btn-account-pick-confirm').addEventListener('click', confirmHomeAccountPicker);
+        $('#toggle-hide-balance').addEventListener('change', async (e) => {
+            state.hideBalance = e.target.checked;
+            await FinDB.setAppSetting('hideBalance', state.hideBalance);
+            renderHome();
+        });
+
+        // history button
+        $('#btn-history').addEventListener('click', () => {
+            state.txFilter = { type: 'all', memberId: '', from: '', to: '', categoryId: '', categoryName: '' };
+            $('#tx-list-title').textContent = 'Transações';
+            showScreen('transactions'); renderTransactions();
+        });
+
+        // ===== TX FORM =====
+        $$('#screen-tx-form .tab').forEach(b => b.addEventListener('click', () => {
+            state.txForm.type = b.dataset.txTab;
+            state.txForm.categoryId = null;
+            renderTxForm();
+        }));
+        $('#tx-amount').addEventListener('input', (e) => {
+            // permite apenas números/vírgula
+            const cleaned = e.target.value.replace(/[^0-9,.]/g, '').replace('.', ',');
+            if (cleaned !== e.target.value) e.target.value = cleaned;
+            state.txForm.amount = parseFloat(cleaned.replace(',', '.')) || 0;
+        });
+        $('#tx-account-select').addEventListener('click', openTxAccountPicker);
+        $('#btn-edit-split').addEventListener('click', openSplitSheet);
+        $('#tx-split-summary').addEventListener('click', openSplitSheet);
+        $$('#split-mode button').forEach(b => b.addEventListener('click', () => {
+            state.txForm.splitMode = b.dataset.mode;
+            $$('#split-mode button').forEach(x => x.classList.toggle('active', x === b));
+            if (state.txForm.splitMode === 'none') {
+                state.txForm.splits.forEach(s => s.checked = false);
+            } else if (state.txForm.splitMode === 'equal') {
+                state.txForm.splits.forEach(s => s.checked = true);
+            } else {
+                state.txForm.splits.forEach(s => s.checked = true);
+                const eq = round2(100 / Math.max(1, state.txForm.splits.length));
+                state.txForm.splits.forEach(s => s.percent = eq);
+            }
+            renderSplitList();
+        }));
+        $('#btn-split-confirm').addEventListener('click', () => {
+            // valida
+            const f = state.txForm;
+            if (f.splitMode === 'percent') {
+                const sum = f.splits.filter(s => s.checked).reduce((s, x) => s + (Number(x.percent) || 0), 0);
+                if (Math.abs(sum - 100) > 0.5) { toast('A soma dos percentuais deve ser 100%.'); return; }
+            }
+            closeSheet('sheet-split');
+            renderTxForm();
+        });
+        $('#btn-add-tag').addEventListener('click', openTagSheet);
+        $('#btn-tag-add').addEventListener('click', addTag);
+        $('#tx-comment').addEventListener('input', (e) => {
+            state.txForm.comment = e.target.value;
+            $('#tx-comment-count').textContent = String(e.target.value.length);
+        });
+        $('#btn-calc').addEventListener('click', openCalculator);
+        $('#btn-tx-save').addEventListener('click', saveTxForm);
+        $('#btn-tx-delete').addEventListener('click', async () => {
+            if (!state.txForm.id) return;
+            const ok = await confirmAction('Apagar transação?', 'Esta ação não pode ser desfeita.');
+            if (!ok) return;
+            await FinDB.tx.remove(state.txForm.id);
+            toast('Apagada.');
+            showScreen('home'); renderAll();
+        });
+
+        // ===== ACCOUNTS =====
+        $('#btn-add-account').addEventListener('click', () => openMemberForm(null));
+        $('#btn-history-list').addEventListener('click', () => { showScreen('transfers'); renderTransfers(); });
+        $('#btn-new-transfer').addEventListener('click', openTransferSheet);
+        $('#btn-account-save').addEventListener('click', saveMemberForm);
+        $('#btn-account-delete').addEventListener('click', deleteMember);
+        $('#btn-transfer-save').addEventListener('click', saveTransfer);
+
+        // ===== CATEGORIES =====
+        $$('#screen-categories .tab').forEach(b => b.addEventListener('click', () => {
+            state.catTab = b.dataset.catTab; renderCategoriesScreen();
+        }));
+        $('#btn-add-category').addEventListener('click', () => {
+            state.catForm = { id: null, name: '', type: state.catTab, icon: 'help', color: '#3FBF67', budget: null };
+            openCategoryForm();
+        });
+        $$('input[name="cat-type"]').forEach(r => r.addEventListener('change', () => {
+            state.catForm.type = r.value;
+            $('#cat-budget-label').textContent = r.value === 'income' ? 'Renda planejada' : 'Despesa planejada';
+        }));
+        $('#btn-category-save').addEventListener('click', saveCategoryForm);
+        $('#btn-category-delete').addEventListener('click', deleteCategoryForm);
+
+        // ===== TX LIST =====
+        $('#btn-tx-filter').addEventListener('click', openFiltersSheet);
+        $('#btn-filter-apply').addEventListener('click', applyFilters);
+        $('#btn-filter-clear').addEventListener('click', () => {
+            $('#filter-member').value = '';
+            $('#filter-type').value = 'all';
+            $('#filter-from').value = '';
+            $('#filter-to').value = '';
+        });
+
+        // ===== FAMILIES =====
+        $('#btn-add-family').addEventListener('click', openFamilyCreateSheet);
+        $('#btn-family-save').addEventListener('click', saveFamily);
+
+        // close-sheet buttons
+        $$('[data-close-sheet]').forEach(b => b.addEventListener('click', () => closeSheet(b.dataset.closeSheet)));
+    }
+
+    function prevScreenForForm(cur) {
+        if (cur === 'tx-form')       return 'home';
+        if (cur === 'category-form') return 'categories';
+        if (cur === 'account-form')  return 'accounts';
+        return 'home';
+    }
+
+    // boot
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', boot);
+    } else {
+        boot();
+    }
+})();

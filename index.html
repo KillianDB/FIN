@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#0f1f1a" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="FinManager" />
+    <meta name="description" content="Gerenciador financeiro familiar — PWA offline" />
+
+    <link rel="manifest" href="manifest.json" />
+    <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
+    <link rel="apple-touch-icon" href="icons/icon.svg" />
+    <link rel="stylesheet" href="styles.css" />
+
+    <title>FinManager</title>
+</head>
+<body>
+    <!-- ===========================
+         APP ROOT
+    ============================ -->
+    <div id="app">
+
+        <!-- =====================
+             AUTH — Login / Signup / Aceitar convite / Magic
+        ====================== -->
+        <section id="screen-auth" class="screen auth-screen">
+            <div class="auth-card">
+                <div class="auth-logo">FinManager</div>
+                <div class="auth-sub">Gestão financeira familiar</div>
+
+                <div class="auth-tabs">
+                    <button class="auth-tab active" data-auth-tab="login">Entrar</button>
+                    <button class="auth-tab" data-auth-tab="signup">Criar conta</button>
+                    <button class="auth-tab" data-auth-tab="magic">Por email</button>
+                </div>
+
+                <!-- Login -->
+                <div class="auth-pane active" data-auth-pane="login">
+                    <input type="email" class="text-input" id="auth-login-email" placeholder="Email" autocomplete="email" />
+                    <input type="password" class="text-input" id="auth-login-password" placeholder="Senha" autocomplete="current-password" />
+                    <button class="bottom-cta auth-cta" id="btn-auth-login">Entrar</button>
+                    <button class="link-btn" id="btn-auth-go-magic">Esqueci a senha — entrar por email</button>
+                </div>
+
+                <!-- Signup -->
+                <div class="auth-pane" data-auth-pane="signup">
+                    <input type="text" class="text-input" id="auth-signup-name" placeholder="Seu nome (opcional)" autocomplete="name" />
+                    <input type="email" class="text-input" id="auth-signup-email" placeholder="Email" autocomplete="email" />
+                    <input type="password" class="text-input" id="auth-signup-password" placeholder="Senha (mín. 6)" autocomplete="new-password" />
+                    <button class="bottom-cta auth-cta" id="btn-auth-signup">Criar conta</button>
+                    <p class="muted small">Ao criar conta você poderá criar uma família ou aceitar um convite.</p>
+                </div>
+
+                <!-- Magic link -->
+                <div class="auth-pane" data-auth-pane="magic">
+                    <input type="email" class="text-input" id="auth-magic-email" placeholder="Email" autocomplete="email" />
+                    <button class="bottom-cta auth-cta" id="btn-auth-magic-send">Enviar link de acesso</button>
+                    <p class="muted small">Você receberá um link por email. Clicando, entra automaticamente. Se ainda não tiver conta, é criada na hora.</p>
+                    <div class="auth-magic-hint" id="auth-magic-hint" hidden></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- =====================
+             ACCEPT INVITE
+        ====================== -->
+        <section id="screen-invite" class="screen auth-screen">
+            <div class="auth-card">
+                <div class="auth-logo">FinManager</div>
+                <div class="auth-sub">Convite para entrar em uma família</div>
+                <div id="invite-info" class="invite-info">Carregando convite…</div>
+                <div id="invite-error" class="invite-error" hidden></div>
+                <div id="invite-actions" hidden>
+                    <!-- caso 1: nao logado e usuario ainda nao existe -->
+                    <div data-invite-mode="signup" hidden>
+                        <p class="muted small">Crie uma senha para acessar a partir de qualquer dispositivo.</p>
+                        <input type="text" class="text-input" id="invite-name" placeholder="Seu nome (opcional)" />
+                        <input type="password" class="text-input" id="invite-password" placeholder="Senha (mín. 6)" autocomplete="new-password" />
+                        <button class="bottom-cta auth-cta" id="btn-invite-signup">Aceitar convite</button>
+                        <button class="link-btn" id="btn-invite-magic">Prefiro receber um link por email</button>
+                    </div>
+                    <!-- caso 2: logado com email correto -->
+                    <div data-invite-mode="logged" hidden>
+                        <button class="bottom-cta auth-cta" id="btn-invite-accept">Aceitar convite</button>
+                    </div>
+                    <!-- caso 3: logado com outro email -->
+                    <div data-invite-mode="wrong-account" hidden>
+                        <p class="muted">O convite foi enviado para outro email. Saia da conta atual para aceitar.</p>
+                        <button class="bottom-cta auth-cta" id="btn-invite-logout">Sair desta conta</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- =====================
+             FAMILY MANAGE — membros, convites
+        ====================== -->
+        <section id="screen-family-manage" class="screen">
+            <header class="top-bar">
+                <button class="icon-btn" data-back aria-label="Voltar">
+                    <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z"/></svg>
+                </button>
+                <h1 class="title" id="family-manage-title">Família</h1>
+                <span class="icon-btn"></span>
+            </header>
+            <div class="muted" style="padding:10px 16px">Convide membros por email. Eles recebem um link e entram na família.</div>
+            <div class="field" style="padding:0 16px">
+                <div class="field-label">Convidar por email</div>
+                <div class="row">
+                    <input type="email" class="text-input flat" id="invite-email-input" placeholder="email@exemplo.com" />
+                    <button class="btn-text primary" id="btn-send-invite">CONVIDAR</button>
+                </div>
+            </div>
+            <div class="field-label section-title">Membros</div>
+            <div class="list" id="family-members-list"></div>
+            <div class="field-label section-title">Convites pendentes</div>
+            <div class="list" id="family-invites-list"></div>
+            <div class="bottom-spacer"></div>
+        </section>
+
+        <!-- =====================
+             HOME — Dashboard
+        ====================== -->
+        <section id="screen-home" class="screen active">
+            <header class="top-bar">
+                <button class="icon-btn" id="btn-menu" aria-label="Menu">
+                    <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+                    <span class="sync-dot" id="sync-dot" title="Sincronização" hidden></span>
+                </button>
+                <button class="account-pill" id="btn-account-pill">
+                    <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M12 2a4 4 0 0 1 4 4v2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2h2V6a4 4 0 0 1 4-4zm0 2a2 2 0 0 0-2 2v2h4V6a2 2 0 0 0-2-2z"/></svg>
+                    <span id="account-pill-name">Total</span>
+                    <svg class="chev" viewBox="0 0 24 24" width="14" height="14"><path fill="currentColor" d="M7 10l5 5 5-5z"/></svg>
+                </button>
+                <button class="icon-btn" id="btn-history" aria-label="Histórico">
+                    <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm0 7V3.5L19.5 9H14z"/></svg>
+                </button>
+            </header>
+
+            <div class="balance-block">
+                <div class="balance-amount" id="home-balance">R$ 0</div>
+            </div>
+
+            <nav class="tabs" role="tablist">
+                <button class="tab active" data-tab="expense" role="tab">DESPESAS</button>
+                <button class="tab" data-tab="income" role="tab">RENDA</button>
+            </nav>
+
+            <div class="period-bar">
+                <button class="period" data-period="day">Dia</button>
+                <button class="period" data-period="week">Semana</button>
+                <button class="period active" data-period="month">Mês</button>
+                <button class="period" data-period="year">Ano</button>
+                <button class="period" data-period="custom">Período</button>
+            </div>
+
+            <div class="period-nav">
+                <button class="icon-btn" id="period-prev" aria-label="Anterior">
+                    <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
+                </button>
+                <span class="period-label" id="period-label">—</span>
+                <button class="icon-btn" id="period-next" aria-label="Próximo">
+                    <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M8.6 16.6 10 18l6-6-6-6-1.4 1.4L13.2 12z"/></svg>
+                </button>
+            </div>
+
+            <div class="chart-wrap">
+                <svg class="donut" id="donut" viewBox="0 0 200 200" aria-hidden="true">
+                    <circle class="donut-track" cx="100" cy="100" r="72" />
+                    <g id="donut-segments"></g>
+                    <circle class="donut-dashed" cx="100" cy="100" r="56" />
+                </svg>
+                <div class="chart-center">
+                    <div class="chart-amount" id="chart-amount">R$ 0</div>
+                </div>
+                <button class="fab" id="btn-add-tx" aria-label="Adicionar transação">
+                    <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>
+                </button>
+            </div>
+
+            <div class="list" id="category-list"></div>
+
+            <div class="bottom-spacer"></div>
+        </section>
+
+        <!-- =====================
+             ACCOUNTS (Contas)
+        ====================== -->
+        <section id="screen-accounts" class="screen">
+            <header class="top-bar">
+                <button class="icon-btn" data-open-drawer aria-label="Menu">
+                    <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+                </button>
+                <h1 class="title">Contas</h1>
+                <span class="icon-btn" aria-hidden="true"></span>
+            </header>
+
+            <div class="accounts-total">
+                <div class="muted">Total:</div>
+                <div class="big-amount" id="accounts-total">R$ 0</div>
+            </div>
+
+            <div class="accounts-actions">
+                <button class="action-card" id="btn-history-list">
+                    <span class="action-icon green">
+                        <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M13 3a9 9 0 1 0 8.94 8h-2.02A7 7 0 1 1 13 5v3l4-4-4-4v3zm-1 5v5l4.25 2.52.75-1.23-3.5-2.08V8z"/></svg>
+                    </span>
+                    <span>Histórico de<br/>transferências</span>
+                </button>
+                <button class="action-card" id="btn-new-transfer">
+                    <span class="action-icon green">
+                        <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3z"/></svg>
+                    </span>
+                    <span>Nova<br/>transferência</span>
+                </button>
+            </div>
+
+            <div class="list" id="accounts-list"></div>
+
+            <button class="fab fab-bottom" id="btn-add-account" aria-label="Adicionar conta">
+                <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>
+            </button>
+        </section>
+
+        <!-- =====================
+             CATEGORIES list
+        ====================== -->
+        <section id="screen-categories" class="screen">
+            <header class="top-bar">
+                <button class="icon-btn" data-back aria-label="Voltar">
+                    <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z"/></svg>
+                </button>
+                <h1 class="title">Categorias</h1>
+                <span class="icon-btn"></span>
+            </header>
+
+            <nav class="tabs" role="tablist">
+                <button class="tab active" data-cat-tab="expense">DESPESAS</button>
+                <button class="tab" data-cat-tab="income">RENDA</button>
+            </nav>
+
+            <div class="list" id="categories-list"></div>
+
+            <button class="fab fab-bottom" id="btn-add-category" aria-label="Adicionar categoria">
+                <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>
+            </button>
+        </section>
+
+        <!-- =====================
+             TRANSACTIONS list
+        ====================== -->
+        <section id="screen-transactions" class="screen">
+            <header class="top-bar">
+                <button class="icon-btn" data-back aria-label="Voltar">
+                    <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z"/></svg>
+                </button>
+                <h1 class="title" id="tx-list-title">Transações</h1>
+                <button class="icon-btn" id="btn-tx-filter" aria-label="Filtros">
+                    <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z"/></svg>
+                </button>
+            </header>
+
+            <div class="filter-summary" id="tx-filter-summary"></div>
+
+            <div class="list" id="transactions-list"></div>
+            <div class="bottom-spacer"></div>
+        </section>
+
+        <!-- =====================
+             TRANSFERS HISTORY
+        ====================== -->
+        <section id="screen-transfers" class="screen">
+            <header class="top-bar">
+                <button class="icon-btn" data-back aria-label="Voltar">
+                    <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z"/></svg>
+                </button>
+                <h1 class="title">Histórico de transferências</h1>
+                <span class="icon-btn"></span>
+            </header>
+            <div class="list" id="transfers-list"></div>
+        </section>
+
+        <!-- =====================
+             FAMILIES (gerenciar)
+        ====================== -->
+        <section id="screen-families" class="screen">
+            <header class="top-bar">
+                <button class="icon-btn" data-back aria-label="Voltar">
+                    <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z"/></svg>
+                </button>
+                <h1 class="title">Famílias</h1>
+                <span class="icon-btn"></span>
+            </header>
+            <p class="muted" style="padding:12px 16px 0">Cada família tem o seu próprio banco SQLite.</p>
+            <div class="list" id="families-list"></div>
+            <button class="fab fab-bottom" id="btn-add-family" aria-label="Nova família">
+                <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>
+            </button>
+        </section>
+
+        <!-- =====================
+             FAMILY FORM (criar/renomear)
+        ====================== -->
+        <div id="sheet-family" class="sheet" aria-hidden="true">
+            <div class="sheet-handle"></div>
+            <h2 class="sheet-title" id="sheet-family-title">Nova família</h2>
+            <div class="field">
+                <div class="field-label">Nome</div>
+                <input type="text" class="text-input" id="family-name-input" placeholder="Ex.: Família Silva" />
+            </div>
+            <div class="sheet-actions">
+                <button class="btn-text" data-close-sheet="sheet-family">CANCELAR</button>
+                <button class="btn-text primary" id="btn-family-save">SALVAR</button>
+            </div>
+        </div>
+
+        <!-- Loading overlay (aparece enquanto o sql.js carrega) -->
+        <div id="loading-overlay">
+            <div class="spinner"></div>
+            <div class="muted" id="loading-text">Carregando…</div>
+        </div>
+
+        <!-- =====================
+             SIDE DRAWER
+        ====================== -->
+        <aside id="drawer" class="drawer" aria-hidden="true">
+            <div class="drawer-head">
+                <div class="drawer-avatar">
+                    <svg viewBox="0 0 24 24" width="36" height="36"><path fill="currentColor" d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-3 0-9 1.5-9 4.5V21h18v-2.5c0-3-6-4.5-9-4.5z"/></svg>
+                </div>
+                <div>
+                    <div class="drawer-title" id="drawer-family-name">FinManager</div>
+                    <div class="drawer-sub">Gestão financeira familiar</div>
+                </div>
+            </div>
+            <nav class="drawer-nav">
+                <button data-nav="home"><span class="dn-icon">📊</span> Início</button>
+                <button data-nav="transactions"><span class="dn-icon">💸</span> Transações</button>
+                <button data-nav="accounts"><span class="dn-icon">👥</span> Contas / Família</button>
+                <button data-nav="categories"><span class="dn-icon">🏷️</span> Categorias</button>
+                <button data-nav="family-manage"><span class="dn-icon">👨‍👩‍👧</span> Gerenciar família</button>
+                <button data-nav="families"><span class="dn-icon">🏠</span> Famílias (trocar)</button>
+                <button data-nav="export"><span class="dn-icon">⬇️</span> Exportar família (.db)</button>
+                <button data-nav="import"><span class="dn-icon">⬆️</span> Importar família (.db)</button>
+                <button data-nav="sync"><span class="dn-icon">🔄</span> Sincronizar agora</button>
+                <button data-nav="logout"><span class="dn-icon">🚪</span> Sair</button>
+            </nav>
+            <div class="drawer-foot" id="drawer-foot">PWA · SQLite · sync</div>
+        </aside>
+        <div id="drawer-backdrop" class="backdrop"></div>
+
+        <!-- =====================
+             ACCOUNT PICKER (bottom sheet on home)
+        ====================== -->
+        <div id="sheet-account" class="sheet" aria-hidden="true">
+            <div class="sheet-handle"></div>
+            <h2 class="sheet-title">Selecionar conta</h2>
+            <div class="row-toggle">
+                <span>Ocultar saldo da Tela inicial</span>
+                <label class="toggle">
+                    <input type="checkbox" id="toggle-hide-balance" />
+                    <span class="track"></span>
+                </label>
+            </div>
+            <div id="account-picker-list" class="picker-list"></div>
+            <div class="sheet-actions">
+                <button class="btn-text" data-close-sheet="sheet-account">CANCELAR</button>
+                <button class="btn-text primary" id="btn-account-pick-confirm">SELECIONAR</button>
+            </div>
+        </div>
+
+        <!-- =====================
+             ADD/EDIT TRANSACTION (full screen)
+        ====================== -->
+        <section id="screen-tx-form" class="screen tx-form">
+            <header class="top-bar">
+                <button class="icon-btn" data-back aria-label="Voltar">
+                    <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z"/></svg>
+                </button>
+                <h1 class="title" id="tx-form-title">Adicionar transações</h1>
+                <button class="icon-btn" id="btn-tx-delete" hidden aria-label="Apagar">
+                    <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                </button>
+            </header>
+
+            <nav class="tabs" role="tablist">
+                <button class="tab active" data-tx-tab="expense" type="button">DESPESAS</button>
+                <button class="tab" data-tx-tab="income" type="button">RENDA</button>
+            </nav>
+
+            <div class="amount-row">
+                <input type="text" inputmode="decimal" class="amount-input" id="tx-amount" value="0" />
+                <span class="amount-currency">BRL</span>
+                <button class="icon-btn" id="btn-calc" aria-label="Calculadora" type="button">
+                    <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 4v3h10V6H7zm0 5v2h2v-2H7zm4 0v2h2v-2h-2zm4 0v2h2v-2h-2zM7 15v2h2v-2H7zm4 0v2h2v-2h-2zm4 0v6h2v-6h-2zM7 19v2h2v-2H7zm4 0v2h2v-2h-2z"/></svg>
+                </button>
+            </div>
+
+            <div class="field">
+                <div class="field-label">Conta <span class="req">*</span></div>
+                <button class="field-value" id="tx-account-select" type="button">Não selecionado</button>
+            </div>
+
+            <div class="field" id="tx-split-field" hidden>
+                <div class="field-label">
+                    Divisão entre membros
+                    <button type="button" class="link" id="btn-edit-split">Editar</button>
+                </div>
+                <div class="field-value" id="tx-split-summary">Não dividir</div>
+            </div>
+
+            <div class="field-label section-title">Categorias</div>
+            <div class="cat-grid" id="tx-cat-grid"></div>
+
+            <div class="date-row" id="tx-date-row"></div>
+
+            <div class="field tags-field">
+                <div class="field-label">
+                    <span>Etiquetas</span>
+                    <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.71.71l.27.28v.79l5 5 1.49-1.49-5-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
+                </div>
+                <button class="chip add" id="btn-add-tag" type="button">+ Adicionar etiqueta</button>
+                <div id="tx-tag-list" class="tag-list"></div>
+            </div>
+
+            <div class="field">
+                <div class="field-label">Comentário</div>
+                <textarea id="tx-comment" maxlength="4096" placeholder="Comentário"></textarea>
+                <div class="char-count"><span id="tx-comment-count">0</span>/4096</div>
+            </div>
+
+            <div class="bottom-spacer"></div>
+            <button id="btn-tx-save" class="bottom-cta">Adicionar</button>
+        </section>
+
+        <!-- =====================
+             ADD/EDIT ACCOUNT (full)
+        ====================== -->
+        <section id="screen-account-form" class="screen">
+            <header class="top-bar">
+                <button class="icon-btn" data-back aria-label="Voltar">
+                    <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z"/></svg>
+                </button>
+                <h1 class="title" id="account-form-title">Criar conta / membro</h1>
+                <button class="icon-btn" id="btn-account-delete" hidden aria-label="Apagar">
+                    <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                </button>
+            </header>
+
+            <div class="field">
+                <div class="field-label">Nome do membro / conta</div>
+                <input id="account-name" type="text" class="text-input" placeholder="Ex.: Killian" />
+            </div>
+
+            <div class="field-label section-title">Ícone</div>
+            <div class="cat-grid" id="account-icon-grid"></div>
+
+            <div class="field-label section-title">Cor</div>
+            <div class="color-row" id="account-color-row"></div>
+
+            <div class="bottom-spacer"></div>
+            <button id="btn-account-save" class="bottom-cta">Salvar</button>
+        </section>
+
+        <!-- =====================
+             ADD/EDIT CATEGORY (full)
+        ====================== -->
+        <section id="screen-category-form" class="screen">
+            <header class="top-bar">
+                <button class="icon-btn" data-back aria-label="Voltar">
+                    <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z"/></svg>
+                </button>
+                <h1 class="title" id="category-form-title">Criar categoria</h1>
+                <button class="icon-btn" id="btn-category-delete" hidden aria-label="Apagar">
+                    <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                </button>
+            </header>
+
+            <div class="field with-icon">
+                <span class="field-icon">
+                    <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M3 5h18v2H3zm0 6h18v2H3zm0 6h18v2H3z"/></svg>
+                </span>
+                <input id="category-name" type="text" class="text-input flat" placeholder="Nome da categoria" />
+            </div>
+
+            <div class="radio-row">
+                <label class="radio">
+                    <input type="radio" name="cat-type" value="expense" checked />
+                    <span class="dot"></span>
+                    Despesas
+                </label>
+                <label class="radio">
+                    <input type="radio" name="cat-type" value="income" />
+                    <span class="dot"></span>
+                    Receita
+                </label>
+            </div>
+
+            <div class="field">
+                <div class="field-label" id="cat-budget-label">Despesa planejada</div>
+                <div class="row">
+                    <input id="category-budget" type="number" step="0.01" class="text-input flat half" placeholder="Não selecionado" />
+                    <span class="muted">BRL por mês</span>
+                </div>
+            </div>
+
+            <div class="field-label section-title">Ícones</div>
+            <div class="cat-grid" id="category-icon-grid"></div>
+
+            <div class="field-label section-title">Cor</div>
+            <div class="color-row" id="category-color-row"></div>
+
+            <div class="bottom-spacer"></div>
+            <button id="btn-category-save" class="bottom-cta">Salvar</button>
+        </section>
+
+        <!-- =====================
+             SPLIT EDITOR (sheet)
+        ====================== -->
+        <div id="sheet-split" class="sheet" aria-hidden="true">
+            <div class="sheet-handle"></div>
+            <h2 class="sheet-title">Dividir despesa</h2>
+            <div class="seg" id="split-mode">
+                <button data-mode="none" class="active">Sem divisão</button>
+                <button data-mode="equal">Igual</button>
+                <button data-mode="percent">Percentual</button>
+            </div>
+            <div id="split-list" class="picker-list"></div>
+            <div class="split-total muted" id="split-total"></div>
+            <div class="sheet-actions">
+                <button class="btn-text" data-close-sheet="sheet-split">CANCELAR</button>
+                <button class="btn-text primary" id="btn-split-confirm">CONFIRMAR</button>
+            </div>
+        </div>
+
+        <!-- =====================
+             ACCOUNT PICKER (sheet for tx form)
+        ====================== -->
+        <div id="sheet-tx-account" class="sheet" aria-hidden="true">
+            <div class="sheet-handle"></div>
+            <h2 class="sheet-title">Selecionar quem pagou / recebeu</h2>
+            <div id="tx-account-picker" class="picker-list"></div>
+            <div class="sheet-actions">
+                <button class="btn-text" data-close-sheet="sheet-tx-account">CANCELAR</button>
+            </div>
+        </div>
+
+        <!-- =====================
+             ICON PICKER (sheet, used by category & account 'mais')
+        ====================== -->
+        <div id="sheet-icons" class="sheet tall" aria-hidden="true">
+            <div class="sheet-handle"></div>
+            <h2 class="sheet-title">Escolher ícone</h2>
+            <div id="icon-picker-grid" class="cat-grid scroll"></div>
+            <div class="sheet-actions">
+                <button class="btn-text" data-close-sheet="sheet-icons">FECHAR</button>
+            </div>
+        </div>
+
+        <!-- =====================
+             COLOR PICKER (sheet)
+        ====================== -->
+        <div id="sheet-colors" class="sheet" aria-hidden="true">
+            <div class="sheet-handle"></div>
+            <h2 class="sheet-title">Escolher cor</h2>
+            <div id="color-picker-grid" class="color-grid"></div>
+            <div class="sheet-actions">
+                <button class="btn-text" data-close-sheet="sheet-colors">FECHAR</button>
+            </div>
+        </div>
+
+        <!-- =====================
+             TRANSFER FORM (sheet)
+        ====================== -->
+        <div id="sheet-transfer" class="sheet" aria-hidden="true">
+            <div class="sheet-handle"></div>
+            <h2 class="sheet-title">Nova transferência</h2>
+            <div class="field">
+                <div class="field-label">De</div>
+                <select class="text-input" id="transfer-from"></select>
+            </div>
+            <div class="field">
+                <div class="field-label">Para</div>
+                <select class="text-input" id="transfer-to"></select>
+            </div>
+            <div class="field">
+                <div class="field-label">Valor</div>
+                <input type="number" class="text-input" id="transfer-amount" step="0.01" />
+            </div>
+            <div class="sheet-actions">
+                <button class="btn-text" data-close-sheet="sheet-transfer">CANCELAR</button>
+                <button class="btn-text primary" id="btn-transfer-save">TRANSFERIR</button>
+            </div>
+        </div>
+
+        <!-- =====================
+             FILTERS (sheet)
+        ====================== -->
+        <div id="sheet-filters" class="sheet" aria-hidden="true">
+            <div class="sheet-handle"></div>
+            <h2 class="sheet-title">Filtros</h2>
+            <div class="field">
+                <div class="field-label">Membro</div>
+                <select class="text-input" id="filter-member"></select>
+            </div>
+            <div class="field">
+                <div class="field-label">Tipo</div>
+                <select class="text-input" id="filter-type">
+                    <option value="all">Todos</option>
+                    <option value="expense">Despesas</option>
+                    <option value="income">Renda</option>
+                </select>
+            </div>
+            <div class="field">
+                <div class="field-label">De</div>
+                <input type="date" class="text-input" id="filter-from" />
+            </div>
+            <div class="field">
+                <div class="field-label">Até</div>
+                <input type="date" class="text-input" id="filter-to" />
+            </div>
+            <div class="sheet-actions">
+                <button class="btn-text" id="btn-filter-clear">LIMPAR</button>
+                <button class="btn-text primary" id="btn-filter-apply">APLICAR</button>
+            </div>
+        </div>
+
+        <!-- =====================
+             CUSTOM PERIOD (sheet)
+        ====================== -->
+        <div id="sheet-period" class="sheet" aria-hidden="true">
+            <div class="sheet-handle"></div>
+            <h2 class="sheet-title">Período personalizado</h2>
+            <div class="field">
+                <div class="field-label">De</div>
+                <input type="date" class="text-input" id="period-from" />
+            </div>
+            <div class="field">
+                <div class="field-label">Até</div>
+                <input type="date" class="text-input" id="period-to" />
+            </div>
+            <div class="sheet-actions">
+                <button class="btn-text" data-close-sheet="sheet-period">CANCELAR</button>
+                <button class="btn-text primary" id="btn-period-apply">APLICAR</button>
+            </div>
+        </div>
+
+        <!-- =====================
+             TAG ADD (sheet)
+        ====================== -->
+        <div id="sheet-tag" class="sheet" aria-hidden="true">
+            <div class="sheet-handle"></div>
+            <h2 class="sheet-title">Adicionar etiqueta</h2>
+            <input type="text" class="text-input" id="tag-input" placeholder="Nome da etiqueta" />
+            <div id="tag-suggest" class="tag-list"></div>
+            <div class="sheet-actions">
+                <button class="btn-text" data-close-sheet="sheet-tag">CANCELAR</button>
+                <button class="btn-text primary" id="btn-tag-add">ADICIONAR</button>
+            </div>
+        </div>
+
+        <!-- =====================
+             CONFIRM (sheet)
+        ====================== -->
+        <div id="sheet-confirm" class="sheet" aria-hidden="true">
+            <div class="sheet-handle"></div>
+            <h2 class="sheet-title" id="confirm-title">Confirmar</h2>
+            <p id="confirm-msg" class="muted"></p>
+            <div class="sheet-actions">
+                <button class="btn-text" data-close-sheet="sheet-confirm">CANCELAR</button>
+                <button class="btn-text danger" id="btn-confirm-ok">CONFIRMAR</button>
+            </div>
+        </div>
+
+        <!-- Toast -->
+        <div id="toast" class="toast" aria-live="polite"></div>
+
+        <!-- Universal sheet backdrop -->
+        <div id="sheet-backdrop" class="backdrop"></div>
+    </div>
+
+    <script src="db.js" defer></script>
+    <script src="auth.js" defer></script>
+    <script src="app.js" defer></script>
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('service-worker.js').catch(() => {});
+        });
+      }
+    </script>
+</body>
+</html>

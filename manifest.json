@@ -1,0 +1,20 @@
+{
+  "name": "FinManager — Gestão Financeira Familiar",
+  "short_name": "FinManager",
+  "description": "Aplicativo PWA para controle de despesas e renda familiar, com divisão entre membros, categorias, filtros por pessoa e por data. Funciona offline.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f1f1a",
+  "theme_color": "#0f1f1a",
+  "lang": "pt-BR",
+  "icons": [
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
