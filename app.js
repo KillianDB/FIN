@@ -2152,12 +2152,13 @@
 
     function openCategoryForm(id) {
         const cf = state.catForm;
-        let iconLocked = false;
+        // Enquanto o usuário não escolher ícone manualmente, o nome define a sugestão
+        let manualIcon = false;
+        let lastAutoIcon = null;
         if (id) {
             const c = FinDB.categories.list().find(x => x.id === id);
             cf.id = c.id; cf.name = c.name; cf.type = c.type;
             cf.icon = c.icon || 'help'; cf.color = c.color || '#78d68c'; cf.budget = c.budget;
-            iconLocked = !!(c.icon && c.icon !== 'help' && c.icon !== 'tag');
             $('#category-form-title').textContent = 'Editar categoria';
             $('#btn-category-delete').hidden = false;
         } else {
@@ -2171,25 +2172,65 @@
         $$('input[name="cat-type"]').forEach(r => r.checked = r.value === cf.type);
         $('#cat-budget-label').textContent = cf.type === 'income' ? 'Renda planejada' : 'Despesa planejada';
         $('#category-budget').value = cf.budget != null ? cf.budget : '';
-        const refreshCatPickers = () => {
-            renderIconGrid('#category-icon-grid', cf.icon, (k) => {
-                cf.icon = k;
-                iconLocked = true;
-                refreshCatPickers();
-            }, cf.color);
-            renderColorRow('#category-color-row', cf.color, (c) => { cf.color = c; refreshCatPickers(); });
-        };
-        const nameInput = $('#category-name');
-        nameInput.oninput = () => {
-            cf.name = (nameInput.value || '').trim();
-            if (iconLocked) return;
-            const suggested = FinDB.categories.suggestIcon(cf.name);
-            if (suggested && suggested !== cf.icon) {
-                cf.icon = suggested;
-                refreshCatPickers();
+
+        const hint = $('#category-icon-hint');
+        const updateHint = () => {
+            if (!hint) return;
+            if (manualIcon) {
+                hint.textContent = 'Ícone escolhido manualmente.';
+            } else if (lastAutoIcon && cf.icon === lastAutoIcon) {
+                hint.textContent = 'Ícone sugerido pelo nome — toque em outro para trocar.';
+            } else {
+                hint.textContent = 'O ícone é sugerido pelo nome; você pode trocar.';
             }
         };
-        refreshCatPickers();
+
+        const refreshCatPickers = (scrollToIcon) => {
+            renderIconGrid('#category-icon-grid', cf.icon, (k) => {
+                cf.icon = k;
+                manualIcon = true;
+                updateHint();
+                refreshCatPickers(true);
+            }, cf.color);
+            renderColorRow('#category-color-row', cf.color, (c) => { cf.color = c; refreshCatPickers(); });
+            if (scrollToIcon) {
+                const sel = $('#category-icon-grid .cat-tile.selected');
+                if (sel && typeof sel.scrollIntoView === 'function') {
+                    sel.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+                }
+            }
+            updateHint();
+        };
+
+        const applyIconFromName = (scroll) => {
+            if (manualIcon) return;
+            const suggested = FinDB.categories.suggestIcon(cf.name);
+            if (suggested) {
+                if (suggested !== cf.icon) {
+                    cf.icon = suggested;
+                    lastAutoIcon = suggested;
+                    refreshCatPickers(!!scroll);
+                } else {
+                    lastAutoIcon = suggested;
+                    updateHint();
+                }
+            } else if (lastAutoIcon && cf.icon === lastAutoIcon) {
+                cf.icon = 'help';
+                lastAutoIcon = null;
+                refreshCatPickers(false);
+            } else {
+                updateHint();
+            }
+        };
+
+        const nameInput = $('#category-name');
+        nameInput.oninput = () => {
+            cf.name = nameInput.value || '';
+            applyIconFromName(true);
+        };
+        // Ao abrir (criar ou editar), alinha sugestão ao nome atual
+        applyIconFromName(false);
+        refreshCatPickers(true);
         showScreen('category-form');
     }
 
@@ -2199,7 +2240,7 @@
         if (!cf.name) { toast('Informe o nome.'); return; }
         cf.type = $$('input[name="cat-type"]').find(r => r.checked).value;
         if (!cf.icon || cf.icon === 'help') {
-            cf.icon = FinDB.categories.suggestIcon(cf.name) || cf.icon || 'tag';
+            cf.icon = FinDB.categories.suggestIcon(cf.name) || 'tag';
         }
         const b = $('#category-budget').value;
         cf.budget = b === '' ? null : Number(b);
