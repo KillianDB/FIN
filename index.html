@@ -356,9 +356,16 @@
 
         <!-- Loading overlay (aparece enquanto o sql.js carrega) -->
         <div id="loading-overlay">
-            <div class="spinner"></div>
+            <img id="loading-gif" class="loading-gif" src="/icons/FIN-loading-escuro.gif" alt="" width="180" height="180" />
             <div class="muted" id="loading-text">Carregando…</div>
         </div>
+        <script>
+            (function () {
+                var t = document.documentElement.getAttribute('data-theme');
+                var img = document.getElementById('loading-gif');
+                if (img) img.src = t === 'light' ? '/icons/FIN-loading-claro.gif' : '/icons/FIN-loading-escuro.gif';
+            })();
+        </script>
 
         <!-- =====================
              SIDE DRAWER

@@ -83,6 +83,15 @@
     function appIconForTheme(theme) {
         return theme === 'light' ? '/icons/icon-light.jpg' : '/icons/icon-dark.jpg';
     }
+    function loadingGifForTheme(theme) {
+        return theme === 'light' ? '/icons/FIN-loading-claro.gif' : '/icons/FIN-loading-escuro.gif';
+    }
+    function setLoadingGif(theme) {
+        const img = document.getElementById('loading-gif');
+        if (!img) return;
+        const next = loadingGifForTheme(theme === 'light' || theme === 'dark' ? theme : getTheme());
+        if (img.getAttribute('src') !== next) img.src = next;
+    }
     function setAppIcons(theme) {
         const href = appIconForTheme(theme) + '?v=' + theme;
         let fav = document.getElementById('app-favicon');
@@ -120,6 +129,7 @@
         const meta = document.querySelector('meta[name="theme-color"]');
         if (meta) meta.setAttribute('content', t === 'light' ? '#eef0f3' : '#121418');
         setAppIcons(t);
+        setLoadingGif(t);
         const toggle = document.getElementById('toggle-theme');
         if (toggle) toggle.checked = t === 'light';
     }
@@ -497,9 +507,10 @@
         if (!o) {
             o = document.createElement('div');
             o.id = 'loading-overlay';
-            o.innerHTML = '<div class="spinner"></div><div class="muted" id="loading-text">Carregando…</div>';
+            o.innerHTML = '<img id="loading-gif" class="loading-gif" alt="" width="180" height="180" /><div class="muted" id="loading-text">Carregando…</div>';
             document.body.appendChild(o);
         }
+        setLoadingGif();
         o.classList.remove('hide');
         if (text) { const t = $('#loading-text'); if (t) t.textContent = text; }
     }
