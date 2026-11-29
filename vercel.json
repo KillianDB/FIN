@@ -2,8 +2,8 @@
     "$schema": "https://openapi.vercel.sh/vercel.json",
     "cleanUrls": true,
     "rewrites": [
-        { "source": "/invite/:token", "destination": "/index.html" },
-        { "source": "/auth/magic/:token", "destination": "/index.html" }
+        { "source": "/invite/:token*", "destination": "/index" },
+        { "source": "/auth/magic/:token*", "destination": "/index" }
     ],
     "headers": [
         {
