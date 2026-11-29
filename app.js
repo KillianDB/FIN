@@ -3043,8 +3043,9 @@
                 case 'categories':   showScreen('categories'); renderCategoriesScreen(); break;
                 case 'family-play':  showScreen('family-play'); renderFamilyPlay(); break;
                 case 'families':     showScreen('families'); await renderFamiliesScreen(); break;
-                case 'export':       await exportFamily(); break;
-                case 'import':       importFamily(); break;
+                case 'reports':      showScreen('reports'); break;
+                case 'export':
+                case 'import':       showScreen('reports'); break;
                 case 'sync':
                     toast('Sincronizando...');
                     try { const r = await FinDB.sync.full(); renderAll(); toast('Sincronizado.'); }
@@ -3357,6 +3358,10 @@
         // ===== FAMILIES =====
         $('#btn-add-family').addEventListener('click', openFamilyCreateSheet);
         $('#btn-family-save').addEventListener('click', saveFamily);
+
+        // ===== REPORTS & DATA =====
+        $('#btn-export-db').addEventListener('click', () => { exportFamily(); });
+        $('#btn-import-db').addEventListener('click', () => { importFamily(); });
 
         // close-sheet buttons
         $$('[data-close-sheet]').forEach(b => b.addEventListener('click', () => closeSheet(b.dataset.closeSheet)));
