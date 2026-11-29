@@ -191,17 +191,22 @@
             $('#confirm-msg').textContent = msg || '';
             openSheet('sheet-confirm');
             const ok = $('#btn-confirm-ok');
-            const handler = () => {
-                ok.removeEventListener('click', handler);
-                closeSheet('sheet-confirm');
-                resolve(true);
+            const sheet = $('#sheet-confirm');
+            let settled = false;
+            const finish = (value) => {
+                if (settled) return;
+                settled = true;
+                ok.removeEventListener('click', onOk);
+                sheet.removeEventListener('sheet-closed', onClosed);
+                resolve(value);
             };
-            ok.addEventListener('click', handler);
-            $('#sheet-confirm').addEventListener('sheet-closed', function once() {
-                $('#sheet-confirm').removeEventListener('sheet-closed', once);
-                ok.removeEventListener('click', handler);
-                resolve(false);
-            });
+            const onOk = () => {
+                finish(true);
+                closeSheet('sheet-confirm');
+            };
+            const onClosed = () => finish(false);
+            ok.addEventListener('click', onOk);
+            sheet.addEventListener('sheet-closed', onClosed);
         });
     }
 
@@ -233,7 +238,10 @@
         // category form
         catForm: { id: null, name: '', type: 'expense', icon: 'help', color: '#78d68c', budget: null },
         // member form
-        memForm: { id: null, name: '', icon: 'user', color: '#78d68c' },
+        memForm: { id: null, name: '', icon: 'user', color: '#78d68c', kind: 'adult', allowanceAmount: null, allowanceDay: null },
+        playTab: 'board',
+        playRewardMemberId: null,
+        goalContributeId: null,
         // credit card form
         cardForm: { id: null, name: '', dueDay: 15, closingDay: 11, color: '#3d5afe' },
         // dashboard period
@@ -351,6 +359,7 @@
 
         const fam = state.serverFamilies.find(f => f.id === currentId);
         await FinDB.openFamily(currentId, { name: fam ? fam.name : 'Família', role: fam ? fam.role : 'member' });
+        try { await FinDB.seedGamificationIfEmpty(); } catch (e) { console.warn(e); }
         state.currentFamily = fam;
 
         // primeiro pull antes de mostrar (evita flash de tela vazia)
@@ -834,6 +843,74 @@
 
         renderDonut(cats, total);
         renderCategoryListHome(cats, total);
+        renderFamilyHud();
+    }
+
+    function mascotEmoji(stage) {
+        return ['🥚', '🐣', '🦊', '🛡️'][Math.min(3, Number(stage) || 0)] || '🐣';
+    }
+
+    function kindLabel(kind) {
+        if (kind === 'teen') return 'Adolescente';
+        if (kind === 'child') return 'Criança';
+        return 'Adulto';
+    }
+
+    function renderFamilyHud() {
+        const el = $('#family-hud');
+        if (!el || !FinDB.game) return;
+        let hud;
+        try { hud = FinDB.game.homeHud(); } catch (e) { console.warn(e); el.hidden = true; return; }
+        el.hidden = false;
+        $('#hud-mascot').textContent = mascotEmoji(hud.mascotStage);
+        $('#hud-streak').textContent = String(hud.familyStreak || 0);
+        const top = hud.board && hud.board[0];
+        const topName = top ? top.member.name : '—';
+        $('#hud-sub').textContent = hud.familyStreak
+            ? `${hud.familyStreak} dia(s) · líder: ${topName}`
+            : 'Registre algo hoje para acender o streak';
+
+        const quest = $('#hud-quest');
+        if (!hud.onboarding.done) {
+            const steps = [
+                hud.onboarding.hasMember ? '✓' : '1',
+                hud.onboarding.hasTx ? '✓' : '2',
+                hud.onboarding.hasBudget ? '✓' : '3'
+            ];
+            quest.hidden = false;
+            quest.textContent = `Começando: conta ${steps[0]} · lançamento ${steps[1]} · orçamento ${steps[2]}`;
+        } else if (hud.challenge && hud.challenge.status === 'active') {
+            quest.hidden = false;
+            quest.textContent = `${hud.challenge.title}: ${hud.challenge.progress_value || 0}/${hud.challenge.target_value || 7}`;
+        } else {
+            quest.hidden = true;
+        }
+
+        const budgets = $('#hud-budgets');
+        if (hud.budgetAlerts && hud.budgetAlerts.length) {
+            budgets.hidden = false;
+            budgets.innerHTML = hud.budgetAlerts.map(b => `
+                <div class="hud-budget-row">
+                    <span>${escapeHTML(b.name)}</span>
+                    <div class="hud-budget-bar ${b.status}"><span style="width:${Math.min(100, b.pct)}%"></span></div>
+                    <span>${b.pct}%</span>
+                </div>`).join('');
+        } else {
+            budgets.hidden = true;
+            budgets.innerHTML = '';
+        }
+
+        const goalEl = $('#hud-goal');
+        if (hud.featuredGoal) {
+            const g = hud.featuredGoal;
+            const pct = g.target_amount > 0 ? Math.min(100, Math.round((g.current_amount / g.target_amount) * 100)) : 0;
+            goalEl.hidden = false;
+            goalEl.innerHTML = `Meta: <strong>${escapeHTML(g.title)}</strong> · ${fmtBRL(g.current_amount)} / ${fmtBRL(g.target_amount)}
+                <div class="goal-meter"><span style="width:${pct}%"></span></div>`;
+        } else {
+            goalEl.hidden = true;
+            goalEl.innerHTML = '';
+        }
     }
 
     function renderDonut(cats, total) {
@@ -1250,17 +1327,19 @@
                 const result = await FinDB.tx.createInstallments({
                     amount, payerId: f.payerId, categoryId: f.categoryId,
                     purchaseDate: f.date, comment: f.comment, splits: finalSplits, tags: f.tags,
-                    creditCardId: f.creditCardId, installmentCount: count
+                    creditCardId: f.creditCardId, installmentCount: count,
+                    createdByUserId: state.user && state.user.id
                 });
-                toast(count > 1
+                toast(gameToast(result && result._game) || (count > 1
                     ? `${count} parcelas criadas (${result.dates.map(d => parseISO(d).toLocaleDateString('pt-BR')).join(', ')}).`
-                    : 'Despesa no cartão adicionada.');
+                    : 'Despesa no cartão adicionada.'));
             } else {
-                await FinDB.tx.create({
+                const created = await FinDB.tx.create({
                     type: f.type, amount, payerId: f.payerId, categoryId: f.categoryId,
-                    date: f.date, comment: f.comment, splits: finalSplits, tags: f.tags
+                    date: f.date, comment: f.comment, splits: finalSplits, tags: f.tags,
+                    createdByUserId: state.user && state.user.id
                 });
-                toast('Transação adicionada.');
+                toast(gameToast(created && created._game) || 'Transação adicionada.');
             }
             showScreen('home');
             renderHome();
@@ -1272,6 +1351,277 @@
         }
     }
     function round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+
+    function gameToast(game) {
+        if (!game || !game.gained || !game.gained.length) {
+            if (game && game.streak && game.streak.current) return `Salvo · streak ${game.streak.current}`;
+            return null;
+        }
+        const pts = game.gained.reduce((s, g) => s + (g.points || 0), 0);
+        const coins = game.gained.reduce((s, g) => s + (g.coinsGained || 0), 0);
+        const parts = [`+${pts} XP`];
+        if (coins) parts.push(`+${coins} coins`);
+        if (game.streak && game.streak.current) parts.push(`streak ${game.streak.current}`);
+        return parts.join(' · ');
+    }
+
+    function renderFamilyPlay() {
+        $$('#play-tabs .play-tab').forEach(b => b.classList.toggle('active', b.dataset.playTab === state.playTab));
+        $$('#screen-family-play .play-pane').forEach(p => p.classList.toggle('active', p.dataset.playPane === state.playTab));
+
+        const hud = FinDB.game.homeHud();
+        $('#play-mascot').textContent = mascotEmoji(hud.mascotStage);
+        $('#play-family-streak').textContent = `${hud.familyStreak || 0} dia(s)`;
+
+        const boardList = $('#play-board-list');
+        boardList.innerHTML = '';
+        (hud.board || []).forEach((row, i) => {
+            const el = document.createElement('div');
+            el.className = 'row-item';
+            el.innerHTML = `
+                <span class="cat-icon" style="background:${row.member.color || '#78d68c'}">${iconHTML(row.member.icon || 'user', 22)}</span>
+                <div class="name">${i === 0 ? '🥇 ' : i === 1 ? '🥈 ' : i === 2 ? '🥉 ' : ''}${escapeHTML(row.member.name)}
+                    <div class="sub">${row.title} · Nv.${row.stats.level || 1} · streak ${row.stats.streak_current || 0}</div>
+                </div>
+                <div class="pct"></div>
+                <div class="amt">${row.weekPoints} pts</div>`;
+            boardList.appendChild(el);
+        });
+        if (!(hud.board || []).length) {
+            boardList.innerHTML = `<div class="muted" style="text-align:center;padding:18px">Adicione membros para ver o placar.</div>`;
+        }
+
+        const chal = $('#play-challenge');
+        if (hud.challenge) {
+            chal.hidden = false;
+            chal.textContent = `${hud.challenge.status === 'completed' ? 'Concluído: ' : 'Desafio: '}${hud.challenge.title} (${hud.challenge.progress_value || 0}/${hud.challenge.target_value || 7})`;
+        } else chal.hidden = true;
+
+        renderPlayRewards();
+        renderPlayMissions();
+        renderPlayGoals();
+    }
+
+    function renderPlayRewards() {
+        const members = FinDB.members.list();
+        const sel = $('#play-reward-member');
+        if (!state.playRewardMemberId && members[0]) state.playRewardMemberId = members[0].id;
+        sel.innerHTML = members.map(m =>
+            `<option value="${m.id}" ${m.id === state.playRewardMemberId ? 'selected' : ''}>${escapeHTML(m.name)}</option>`
+        ).join('');
+        const memberId = state.playRewardMemberId;
+        const st = memberId ? FinDB.game.getStats(memberId) : null;
+        $('#play-coins').textContent = `${st ? (st.coins || 0) : 0} FinCoins`;
+        const inv = new Set((memberId ? FinDB.game.inventoryList(memberId) : []).map(i => i.reward_code));
+        const loadout = new Set((memberId ? FinDB.game.loadoutList(memberId) : []).map(i => i.reward_code));
+        const list = $('#play-rewards-list');
+        list.innerHTML = '';
+        for (const r of FinDB.game.rewardsList()) {
+            const owned = inv.has(r.code);
+            const equipped = loadout.has(r.code);
+            const row = document.createElement('div');
+            row.className = 'row-item';
+            row.innerHTML = `
+                <span class="cat-icon" style="background:var(--primary-soft)">${escapeHTML((r.kind || '?').slice(0, 2).toUpperCase())}</span>
+                <div class="name">${escapeHTML(r.title)}
+                    <div class="sub">${r.cost_coins || 0} coins · nv.${r.min_level || 1}${r.unlock_rule === 'challenge' ? ' · só desafio' : ''}</div>
+                </div>
+                <div class="reward-actions"></div>`;
+            const actions = row.querySelector('.reward-actions');
+            if (!owned && r.unlock_rule !== 'challenge') {
+                const buy = document.createElement('button');
+                buy.textContent = 'Comprar';
+                buy.addEventListener('click', async (ev) => {
+                    ev.stopPropagation();
+                    try {
+                        await FinDB.game.buyReward(memberId, r.code);
+                        toast('Item comprado!');
+                        renderFamilyPlay();
+                    } catch (e) { toast(e.message || e); }
+                });
+                actions.appendChild(buy);
+            } else if (owned && !equipped) {
+                const eq = document.createElement('button');
+                eq.textContent = 'Equipar';
+                eq.addEventListener('click', async (ev) => {
+                    ev.stopPropagation();
+                    try {
+                        await FinDB.game.equipReward(memberId, r.code);
+                        toast('Equipado!');
+                        renderFamilyPlay();
+                    } catch (e) { toast(e.message || e); }
+                });
+                actions.appendChild(eq);
+            } else if (equipped) {
+                actions.innerHTML = `<span class="muted small">Equipado</span>`;
+            } else {
+                actions.innerHTML = `<span class="muted small">Bloqueado</span>`;
+            }
+            list.appendChild(row);
+        }
+    }
+
+    function renderPlayMissions() {
+        const list = $('#play-missions-list');
+        list.innerHTML = '';
+        const missions = FinDB.game.missionsList();
+        if (!missions.length) {
+            list.innerHTML = `<div class="muted" style="text-align:center;padding:18px">Nenhuma missão ainda.</div>`;
+            return;
+        }
+        const members = Object.fromEntries(FinDB.members.list().map(m => [m.id, m]));
+        const canManage = state.currentFamily && (state.currentFamily.role === 'owner' || state.currentFamily.role === 'admin');
+        for (const m of missions) {
+            const mem = members[m.assigned_member_id];
+            const row = document.createElement('div');
+            row.className = 'row-item';
+            row.innerHTML = `
+                <span class="cat-icon" style="background:${(mem && mem.color) || '#78d68c'}">${iconHTML((mem && mem.icon) || 'user', 22)}</span>
+                <div class="name">${escapeHTML(m.title)}
+                    <div class="sub">${escapeHTML((mem && mem.name) || '—')} · ${m.status} · +${m.xp_reward || 0} XP</div>
+                </div>
+                <div class="reward-actions"></div>`;
+            const actions = row.querySelector('.reward-actions');
+            if (m.status === 'open') {
+                const done = document.createElement('button');
+                done.textContent = 'Concluí';
+                done.addEventListener('click', async () => {
+                    try { await FinDB.game.missionMarkDone(m.id); toast('Aguardando aprovação'); renderFamilyPlay(); }
+                    catch (e) { toast(e.message || e); }
+                });
+                actions.appendChild(done);
+            } else if (m.status === 'done_pending' && canManage) {
+                const ok = document.createElement('button');
+                ok.textContent = 'Aprovar';
+                ok.addEventListener('click', async () => {
+                    try {
+                        const adults = FinDB.members.list().filter(x => (x.kind || 'adult') === 'adult');
+                        await FinDB.game.missionApprove(m.id, { fromMemberId: adults[0] && adults[0].id });
+                        toast('Missão aprovada!');
+                        renderFamilyPlay();
+                        renderAccounts();
+                    } catch (e) { toast(e.message || e); }
+                });
+                actions.appendChild(ok);
+            }
+            list.appendChild(row);
+        }
+    }
+
+    function renderPlayGoals() {
+        const list = $('#play-goals-list');
+        list.innerHTML = '';
+        const goals = FinDB.game.goalsList();
+        if (!goals.length) {
+            list.innerHTML = `<div class="muted" style="text-align:center;padding:18px">Nenhuma meta ainda.</div>`;
+            return;
+        }
+        for (const g of goals) {
+            const pct = g.target_amount > 0 ? Math.min(100, Math.round((g.current_amount / g.target_amount) * 100)) : 0;
+            const row = document.createElement('div');
+            row.className = 'row-item';
+            row.style.flexWrap = 'wrap';
+            row.innerHTML = `
+                <span class="cat-icon" style="background:var(--success-soft)">🎯</span>
+                <div class="name" style="flex:1">${escapeHTML(g.title)}
+                    <div class="sub">${fmtBRL(g.current_amount)} / ${fmtBRL(g.target_amount)} · ${g.status}</div>
+                    <div class="goal-meter"><span style="width:${pct}%"></span></div>
+                </div>
+                <div class="reward-actions"></div>`;
+            if (g.status === 'open') {
+                const btn = document.createElement('button');
+                btn.textContent = 'Aportar';
+                btn.addEventListener('click', () => openGoalContribute(g.id));
+                row.querySelector('.reward-actions').appendChild(btn);
+            }
+            list.appendChild(row);
+        }
+    }
+
+    function openMissionCreate() {
+        const sel = $('#mission-member');
+        sel.innerHTML = FinDB.members.list().map(m =>
+            `<option value="${m.id}">${escapeHTML(m.name)} (${kindLabel(m.kind || 'adult')})</option>`
+        ).join('');
+        $('#mission-title').value = '';
+        $('#mission-desc').value = '';
+        $('#mission-xp').value = '15';
+        $('#mission-coins').value = '5';
+        $('#mission-money').value = '';
+        openSheet('sheet-mission-create');
+    }
+
+    async function saveMissionCreate() {
+        const title = ($('#mission-title').value || '').trim();
+        if (!title) { toast('Informe o título.'); return; }
+        try {
+            await FinDB.game.missionCreate({
+                title,
+                description: $('#mission-desc').value || '',
+                assignedMemberId: $('#mission-member').value,
+                xpReward: Number($('#mission-xp').value) || 15,
+                coinsReward: Number($('#mission-coins').value) || 5,
+                moneyReward: $('#mission-money').value === '' ? null : Number($('#mission-money').value),
+                createdByUserId: state.user && state.user.id
+            });
+            closeSheet('sheet-mission-create');
+            toast('Missão criada.');
+            renderFamilyPlay();
+        } catch (e) { toast(e.message || e); }
+    }
+
+    function openGoalCreate() {
+        const sel = $('#goal-member');
+        sel.innerHTML = `<option value="">Meta da casa</option>` + FinDB.members.list().map(m =>
+            `<option value="${m.id}">${escapeHTML(m.name)}</option>`
+        ).join('');
+        $('#goal-title').value = '';
+        $('#goal-target').value = '';
+        openSheet('sheet-goal-create');
+    }
+
+    async function saveGoalCreate() {
+        const title = ($('#goal-title').value || '').trim();
+        const target = Number($('#goal-target').value);
+        if (!title || !(target > 0)) { toast('Título e valor alvo são obrigatórios.'); return; }
+        try {
+            await FinDB.game.goalCreate({
+                title,
+                targetAmount: target,
+                memberId: $('#goal-member').value || null
+            });
+            closeSheet('sheet-goal-create');
+            toast('Meta criada.');
+            renderFamilyPlay();
+            renderHome();
+        } catch (e) { toast(e.message || e); }
+    }
+
+    function openGoalContribute(goalId) {
+        state.goalContributeId = goalId;
+        const sel = $('#goal-contrib-member');
+        sel.innerHTML = FinDB.members.list().map(m =>
+            `<option value="${m.id}">${escapeHTML(m.name)}</option>`
+        ).join('');
+        $('#goal-contrib-amount').value = '';
+        openSheet('sheet-goal-contribute');
+    }
+
+    async function saveGoalContribute() {
+        const amount = Number($('#goal-contrib-amount').value);
+        if (!(amount > 0)) { toast('Informe o valor.'); return; }
+        try {
+            await FinDB.game.goalContribute({
+                goalId: state.goalContributeId,
+                memberId: $('#goal-contrib-member').value,
+                amount
+            });
+            closeSheet('sheet-goal-contribute');
+            toast('Aporte registrado.');
+            renderFamilyPlay();
+            renderHome();
+        } catch (e) { toast(e.message || e); }
+    }
 
     // ============== Splits sheet ==============
     function openSplitSheet() {
@@ -1359,9 +1709,12 @@
             const row = document.createElement('div');
             row.className = 'row-item';
             const balance = FinDB.tx.balance(m.id, {});
+            const st = FinDB.game && FinDB.game.getStats(m.id);
             row.innerHTML = `
                 <span class="cat-icon" style="background:${m.color || '#78d68c'}">${iconHTML(m.icon || 'user', 22)}</span>
-                <div class="name">${escapeHTML(m.name)}</div>
+                <div class="name">${escapeHTML(m.name)}<span class="kind-badge">${kindLabel(m.kind || 'adult')}</span>
+                    <div class="sub">${st ? `Nv.${st.level || 1} · ${st.coins || 0} coins · streak ${st.streak_current || 0}` : ''}</div>
+                </div>
                 <div class="pct"></div>
                 <div class="amt">${fmtBRL(balance)}</div>`;
             row.addEventListener('click', () => openMemberForm(m.id));
@@ -1369,19 +1722,34 @@
         }
     }
 
+    function syncKindChips() {
+        $$('#account-kind-row .kind-chip').forEach(b => {
+            b.classList.toggle('active', b.dataset.kind === state.memForm.kind);
+        });
+        const showAllow = state.memForm.kind === 'child' || state.memForm.kind === 'teen';
+        $('#account-allowance-fields').hidden = !showAllow;
+    }
+
     function openMemberForm(id) {
         const mem = state.memForm;
         if (id) {
             const m = FinDB.members.list().find(x => x.id === id);
             mem.id = m.id; mem.name = m.name; mem.icon = m.icon || 'user'; mem.color = m.color || '#78d68c';
+            mem.kind = m.kind || 'adult';
+            mem.allowanceAmount = m.allowance_amount;
+            mem.allowanceDay = m.allowance_day;
             $('#account-form-title').textContent = 'Editar membro';
             $('#btn-account-delete').hidden = false;
         } else {
             mem.id = null; mem.name = ''; mem.icon = 'user'; mem.color = '#78d68c';
+            mem.kind = 'adult'; mem.allowanceAmount = null; mem.allowanceDay = null;
             $('#account-form-title').textContent = 'Criar conta / membro';
             $('#btn-account-delete').hidden = true;
         }
         $('#account-name').value = mem.name;
+        $('#account-allowance-amount').value = mem.allowanceAmount != null ? mem.allowanceAmount : '';
+        $('#account-allowance-day').value = mem.allowanceDay != null ? mem.allowanceDay : '';
+        syncKindChips();
         const refreshMemberPickers = () => {
             renderIconGrid('#account-icon-grid', mem.icon, (k) => { mem.icon = k; refreshMemberPickers(); }, mem.color);
             renderColorRow('#account-color-row', mem.color, (c) => { mem.color = c; refreshMemberPickers(); });
@@ -1394,9 +1762,16 @@
         const mem = state.memForm;
         mem.name = ($('#account-name').value || '').trim();
         if (!mem.name) { toast('Informe o nome.'); return; }
+        const allowAmt = $('#account-allowance-amount').value;
+        const allowDay = $('#account-allowance-day').value;
+        const payload = {
+            name: mem.name, icon: mem.icon, color: mem.color, kind: mem.kind,
+            allowanceAmount: allowAmt === '' ? null : Number(allowAmt),
+            allowanceDay: allowDay === '' ? null : Number(allowDay)
+        };
         try {
-            if (mem.id) await FinDB.members.update(mem.id, { name: mem.name, icon: mem.icon, color: mem.color });
-            else await FinDB.members.create({ name: mem.name, icon: mem.icon, color: mem.color });
+            if (mem.id) await FinDB.members.update(mem.id, payload);
+            else await FinDB.members.create(payload);
             toast('Salvo.');
             showScreen('accounts');
             renderAll();
@@ -1495,12 +1870,20 @@
         const list = $('#categories-list');
         list.innerHTML = '';
         const cats = FinDB.categories.list(state.catTab);
+        const budgetMap = Object.fromEntries(
+            (state.catTab === 'expense' && FinDB.game ? FinDB.game.budgetProgress() : [])
+                .map(b => [b.category_id, b])
+        );
         for (const c of cats) {
             const row = document.createElement('div');
             row.className = 'row-item';
+            const bp = budgetMap[c.id];
             row.innerHTML = `
                 ${catIconHTML(c)}
-                <div class="name">${escapeHTML(c.name)}</div>
+                <div class="name">${escapeHTML(c.name)}
+                    ${bp ? `<div class="sub">${bp.pct}% do orçamento · ${fmtBRL(bp.spent)}</div>
+                    <div class="hud-budget-bar ${bp.status}"><span style="width:${Math.min(100, bp.pct)}%"></span></div>` : ''}
+                </div>
                 <div class="pct">${c.budget ? 'Orç.' : ''}</div>
                 <div class="amt">${c.budget ? fmtBRL(c.budget) : ''}</div>`;
             row.addEventListener('click', () => openCategoryForm(c.id));
@@ -1901,6 +2284,7 @@
                 case 'accounts':     showScreen('accounts'); renderAccounts(); break;
                 case 'cards':        showScreen('cards'); renderCards(); break;
                 case 'categories':   showScreen('categories'); renderCategoriesScreen(); break;
+                case 'family-play':  showScreen('family-play'); renderFamilyPlay(); break;
                 case 'families':     showScreen('families'); await renderFamiliesScreen(); break;
                 case 'family-manage':await openFamilyManage(); break;
                 case 'export':       await exportFamily(); break;
@@ -2069,6 +2453,32 @@
         $('#btn-history-list').addEventListener('click', () => { showScreen('transfers'); renderTransfers(); });
         $('#btn-new-transfer').addEventListener('click', openTransferSheet);
         $('#btn-account-save').addEventListener('click', saveMemberForm);
+        $$('#account-kind-row .kind-chip').forEach(b => b.addEventListener('click', () => {
+            state.memForm.kind = b.dataset.kind;
+            syncKindChips();
+        }));
+        const openPlay = () => { showScreen('family-play'); renderFamilyPlay(); };
+        const hudBtn = $('#btn-open-family-play');
+        if (hudBtn) hudBtn.addEventListener('click', openPlay);
+        $$('#play-tabs .play-tab').forEach(b => b.addEventListener('click', () => {
+            state.playTab = b.dataset.playTab;
+            renderFamilyPlay();
+        }));
+        const rewardMember = $('#play-reward-member');
+        if (rewardMember) rewardMember.addEventListener('change', () => {
+            state.playRewardMemberId = rewardMember.value;
+            renderPlayRewards();
+        });
+        const btnMission = $('#btn-mission-create');
+        if (btnMission) btnMission.addEventListener('click', openMissionCreate);
+        const btnMissionSave = $('#btn-mission-save');
+        if (btnMissionSave) btnMissionSave.addEventListener('click', saveMissionCreate);
+        const btnGoal = $('#btn-goal-create');
+        if (btnGoal) btnGoal.addEventListener('click', openGoalCreate);
+        const btnGoalSave = $('#btn-goal-save');
+        if (btnGoalSave) btnGoalSave.addEventListener('click', saveGoalCreate);
+        const btnGoalContrib = $('#btn-goal-contrib-save');
+        if (btnGoalContrib) btnGoalContrib.addEventListener('click', saveGoalContribute);
         $('#btn-account-delete').addEventListener('click', deleteMember);
         $('#btn-transfer-save').addEventListener('click', saveTransfer);
 
