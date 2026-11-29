@@ -625,19 +625,24 @@
         location.href = '/';
     }
 
-    // ============== FAMILY MANAGE ==============
-    async function openFamilyManage() {
-        const fid = await FinDB.getCurrentFamilyId();
-        if (!fid) { toast('Selecione uma família.'); return; }
-        showScreen('family-manage');
-        await renderFamilyManageScreen(fid);
-    }
-
+    // ============== FAMILY MANAGE (painel dentro de Famílias) ==============
     async function renderFamilyManageScreen(familyId) {
-        $('#family-manage-title').textContent = 'Família';
+        const panel = $('#family-manage-panel');
+        if (!familyId) {
+            panel.hidden = true;
+            return;
+        }
+        panel.hidden = false;
+        $('#family-manage-title').textContent = 'Família atual';
+        const inviteField = $('#invite-field');
+        if (inviteField) inviteField.hidden = !canManage();
+
         const data = await FinAuth.familyMembers(familyId).catch(e => { toast(e.message || e); return null; });
-        if (!data) return;
-        $('#family-manage-title').textContent = data.family.name || 'Família';
+        if (!data) {
+            panel.hidden = true;
+            return;
+        }
+        $('#family-manage-title').textContent = data.family.name || 'Família atual';
 
         const memList = $('#family-members-list');
         memList.innerHTML = '';
@@ -663,13 +668,12 @@
                         if (isMe) {
                             await FinAuth.leaveFamily(familyId);
                             toast('Você saiu da família.');
-                            // recarrega
                             const me = await FinAuth.me();
                             await onLoggedIn(me.families);
                         } else {
                             await FinAuth.removeMember(familyId, m.user_id);
                             toast('Removido.');
-                            renderFamilyManageScreen(familyId);
+                            await renderFamiliesScreen();
                         }
                     } catch (e) { toast(e.message || e); }
                 };
@@ -700,7 +704,7 @@
                     try {
                         await FinAuth.revokeInvite(familyId, inv.id);
                         toast('Convite revogado.');
-                        renderFamilyManageScreen(familyId);
+                        await renderFamiliesScreen();
                     } catch (e) { toast(e.message || e); }
                 };
                 actions.appendChild(btn);
@@ -728,7 +732,7 @@
                 await FinAuth.invite(fid, email);
                 toast('Convite enviado!');
                 $('#invite-email-input').value = '';
-                renderFamilyManageScreen(fid);
+                await renderFamiliesScreen();
             } catch (e) { toast(e.message || e); }
         });
     }
@@ -2455,7 +2459,7 @@
         } catch (e) { toast(e.message || e); }
     }
 
-    // ============== Famílias (lista do servidor) ==============
+    // ============== Famílias (lista + gerenciar) ==============
     async function renderFamiliesScreen() {
         const list = $('#families-list');
         list.innerHTML = '';
@@ -2463,11 +2467,12 @@
         const cur = await FinDB.getCurrentFamilyId();
         if (!fams.length) {
             list.innerHTML = '<div class="muted" style="text-align:center;padding:24px;">Nenhuma família. Crie a primeira no botão +.</div>';
+            await renderFamilyManageScreen(null);
             return;
         }
         for (const f of fams) {
             const row = document.createElement('div');
-            row.className = 'family-row';
+            row.className = 'family-row' + (f.id === cur ? ' is-current' : '');
             row.innerHTML = `
                 <span class="icon-wrap">${iconHTML('home', 20)}</span>
                 <div>
@@ -2482,11 +2487,12 @@
                 try { await FinDB.sync.pull(f.id); } catch {}
                 await FinDB.seedDefaultsIfEmpty();
                 renderAll();
-                showScreen('home');
+                await renderFamiliesScreen();
                 toast('Família selecionada: ' + f.name);
             });
             list.appendChild(row);
         }
+        await renderFamilyManageScreen(cur);
     }
 
     function openFamilyCreateSheet() {
@@ -2625,7 +2631,6 @@
                 case 'categories':   showScreen('categories'); renderCategoriesScreen(); break;
                 case 'family-play':  showScreen('family-play'); renderFamilyPlay(); break;
                 case 'families':     showScreen('families'); await renderFamiliesScreen(); break;
-                case 'family-manage':await openFamilyManage(); break;
                 case 'export':       await exportFamily(); break;
                 case 'import':       importFamily(); break;
                 case 'sync':
@@ -2658,7 +2663,7 @@
                 if (prev === 'cards') renderCards();
             } else if (cur === 'transfers') {
                 showScreen('accounts'); renderAccounts();
-            } else if (cur === 'families' || cur === 'family-manage') {
+            } else if (cur === 'families') {
                 showScreen('home');
             } else {
                 showScreen('home');

@@ -106,7 +106,7 @@ vercel dev                      # sobe em http://localhost:3000
 Acesse http://localhost:3000:
 
 1. Crie uma conta (aba **Criar conta**) — vira owner da família.
-2. Vá em **Menu → Gerenciar família** → digite o email de outro membro → **CONVIDAR**.
+2. Vá em **Menu → Famílias** → digite o email de outro membro → **CONVIDAR**.
 3. O outro membro recebe (ou no console) um link `/invite/<token>`. Clicando, ele cria conta (com senha **ou** magic link) e já entra na família.
 4. Ambos veem os mesmos dados em tempo quase real (sync a cada 30s ou após cada alteração).
 
