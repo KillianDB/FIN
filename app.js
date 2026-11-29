@@ -25,7 +25,7 @@
         user:     'M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-3 0-9 1.5-9 4.5V21h18v-2.5c0-3-6-4.5-9-4.5z',
         plane:    'M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z',
         tag:      'M21.41 11.58 12.42 2.59A2 2 0 0 0 11 2H4a2 2 0 0 0-2 2v7c0 .55.22 1.05.59 1.41l8.99 8.99a2 2 0 0 0 2.83 0l7-7a2 2 0 0 0 0-2.82zM5.5 7A1.5 1.5 0 1 1 7 5.5 1.5 1.5 0 0 1 5.5 7z',
-        paw:      'M11 13c1.65 0 3-1.35 3-3s-1.35-3-3-3-3 1.35-3 3 1.35 3 3 3zm-7 0c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm14 0c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm-3 4c0-2.21-2.69-4-6-4s-6 1.79-6 4v3h12v-3z',
+        paw:      'M4.5 9.5c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5S6.83 8 6 8s-1.5.67-1.5 1.5zm4.5-4c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5S11.33 4 10.5 4 9 4.67 9 5.5zm6 0c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5S17.33 4 16.5 4 15 4.67 15 5.5zm4.5 4c0 .83.67 1.5 1.5 1.5s1.5-.67 1.5-1.5S21.83 8 21 8s-1.5.67-1.5 1.5zM17.34 14.86c-.87-1.02-1.6-1.89-2.48-2.91-.46-.54-1.05-1.08-1.75-1.32-.11-.04-.22-.07-.33-.09-.25-.04-.52-.04-.78-.04s-.53 0-.79.05c-.11.02-.22.05-.33.09-.7.24-1.28.78-1.75 1.32-.87 1.02-1.6 1.89-2.48 2.91-1.31 1.31-2.92 2.76-2.62 4.79.29 1.02 1.02 2.03 2.33 2.32.73.15 3.06-.44 5.54-.44h.18c2.48 0 4.81.58 5.54.44 1.31-.29 2.04-1.31 2.33-2.32.31-2.04-1.3-3.49-2.61-4.8z',
         device:   'M21 14H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h18a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1zm-9 4 7 4H5l7-4z',
         pot:      'M19 8h-1V3H6v5H5a3 3 0 0 0-3 3v3a3 3 0 0 0 3 3h1v3h12v-3h1a3 3 0 0 0 3-3v-3a3 3 0 0 0-3-3zM8 5h8v3H8V5zm10 14H6v-2h12v2zm2-5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v3z',
         brush:    'M7 14a3 3 0 0 0-3 3c0 1.31-1.16 2-2 2 .92 1.22 2.49 2 4 2a4 4 0 0 0 4-4 3 3 0 0 0-3-3zm13.71-9.37-1.34-1.34a1 1 0 0 0-1.41 0L9 12.25 11.75 15l8.96-8.96a1 1 0 0 0 0-1.41z',
@@ -2152,10 +2152,12 @@
 
     function openCategoryForm(id) {
         const cf = state.catForm;
+        let iconLocked = false;
         if (id) {
             const c = FinDB.categories.list().find(x => x.id === id);
             cf.id = c.id; cf.name = c.name; cf.type = c.type;
             cf.icon = c.icon || 'help'; cf.color = c.color || '#78d68c'; cf.budget = c.budget;
+            iconLocked = !!(c.icon && c.icon !== 'help' && c.icon !== 'tag');
             $('#category-form-title').textContent = 'Editar categoria';
             $('#btn-category-delete').hidden = false;
         } else {
@@ -2170,8 +2172,22 @@
         $('#cat-budget-label').textContent = cf.type === 'income' ? 'Renda planejada' : 'Despesa planejada';
         $('#category-budget').value = cf.budget != null ? cf.budget : '';
         const refreshCatPickers = () => {
-            renderIconGrid('#category-icon-grid', cf.icon, (k) => { cf.icon = k; refreshCatPickers(); }, cf.color);
+            renderIconGrid('#category-icon-grid', cf.icon, (k) => {
+                cf.icon = k;
+                iconLocked = true;
+                refreshCatPickers();
+            }, cf.color);
             renderColorRow('#category-color-row', cf.color, (c) => { cf.color = c; refreshCatPickers(); });
+        };
+        const nameInput = $('#category-name');
+        nameInput.oninput = () => {
+            cf.name = (nameInput.value || '').trim();
+            if (iconLocked) return;
+            const suggested = FinDB.categories.suggestIcon(cf.name);
+            if (suggested && suggested !== cf.icon) {
+                cf.icon = suggested;
+                refreshCatPickers();
+            }
         };
         refreshCatPickers();
         showScreen('category-form');
@@ -2182,6 +2198,9 @@
         cf.name = ($('#category-name').value || '').trim();
         if (!cf.name) { toast('Informe o nome.'); return; }
         cf.type = $$('input[name="cat-type"]').find(r => r.checked).value;
+        if (!cf.icon || cf.icon === 'help') {
+            cf.icon = FinDB.categories.suggestIcon(cf.name) || cf.icon || 'tag';
+        }
         const b = $('#category-budget').value;
         cf.budget = b === '' ? null : Number(b);
         try {

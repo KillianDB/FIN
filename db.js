@@ -467,19 +467,70 @@
     const DEFAULT_EXPENSE_CATEGORIES = [
         { name: 'Casa',                 icon: 'home',     color: '#ffad60' },
         { name: 'Compras de mercado',   icon: 'cart',     color: '#78d68c' },
+        { name: 'Restaurante',          icon: 'food',     color: '#f08a3a' },
         { name: 'Lazer',                icon: 'gamepad',  color: '#489e9e' },
         { name: 'Transporte',           icon: 'car',      color: '#3d5afe' },
-        { name: 'Cafe',                 icon: 'coffee',   color: '#a855f7' },
-        { name: 'Saude',                icon: 'health',   color: '#ec4899' },
+        { name: 'Café',                 icon: 'coffee',   color: '#a855f7' },
+        { name: 'Saúde',                icon: 'health',   color: '#ec4899' },
         { name: 'Roupas',               icon: 'shirt',    color: '#c6934b' },
-        { name: 'Educacao',             icon: 'book',     color: '#85c1ff' }
+        { name: 'Educação',             icon: 'book',     color: '#85c1ff' },
+        { name: 'Pet',                  icon: 'paw',      color: '#ef5350' },
+        { name: 'Contas',               icon: 'bolt',     color: '#6c8eef' },
+        { name: 'Assinaturas',          icon: 'tv',       color: '#9aa3b5' },
+        { name: 'Viagem',               icon: 'plane',    color: '#85c1ff' }
     ];
     const DEFAULT_INCOME_CATEGORIES = [
-        { name: 'Salario',  icon: 'wallet',  color: '#3d5afe' },
+        { name: 'Salário',  icon: 'wallet',  color: '#3d5afe' },
         { name: 'Presente', icon: 'gift',    color: '#ec4899' },
         { name: 'Juros',    icon: 'bank',    color: '#78d68c' },
-        { name: 'Outros',   icon: 'help',    color: '#78d68c' }
+        { name: 'Outros',   icon: 'tag',     color: '#78d68c' }
     ];
+
+    /** Ícones preferidos por nome de categoria (sem acento, minúsculo). */
+    const CATEGORY_ICON_BY_NAME = {
+        casa: 'home', moradia: 'home', aluguel: 'home', condominio: 'home',
+        mercado: 'cart', compras: 'cart', supermercado: 'cart', 'compras de mercado': 'cart',
+        restaurante: 'food', comida: 'food', alimentacao: 'food', delivery: 'food', ifood: 'food',
+        lazer: 'gamepad', jogos: 'gamepad', entretenimento: 'gamepad', hobby: 'gamepad',
+        transporte: 'car', uber: 'car', 99: 'car', combustivel: 'gas', gasolina: 'gas',
+        cafe: 'coffee', cafeteria: 'coffee',
+        saude: 'health', farmacia: 'pill', medico: 'health', dentista: 'health',
+        roupas: 'shirt', vestuario: 'shirt', calcados: 'shoe',
+        educacao: 'book', escola: 'school', curso: 'school', faculdade: 'school',
+        pet: 'paw', pets: 'paw', animal: 'paw', animais: 'paw', cachorro: 'paw', gato: 'paw',
+        contas: 'bolt', utilidades: 'bolt', luz: 'bolt', energia: 'bolt', agua: 'water', gas: 'fire',
+        assinaturas: 'tv', streaming: 'tv', netflix: 'tv', spotify: 'music',
+        viagem: 'plane', viagens: 'plane', hotel: 'tent', turismo: 'globe',
+        internet: 'wifi', telefone: 'phone', celular: 'phone',
+        academia: 'gym', esporte: 'gym', fitness: 'gym',
+        bebe: 'baby', infantil: 'baby', crianca: 'baby',
+        beleza: 'scissors', cabelo: 'scissors', salao: 'brush',
+        presente: 'gift', presentes: 'gift',
+        salario: 'wallet', freelance: 'work', renda: 'wallet',
+        juros: 'bank', rendimento: 'bank', investimento: 'chart',
+        outros: 'tag', diversificados: 'tag'
+    };
+
+    function normalizeCategoryName(name) {
+        return String(name || '')
+            .toLowerCase()
+            .normalize('NFD')
+            .replace(/[\u0300-\u036f]/g, '')
+            .replace(/\s+/g, ' ')
+            .trim();
+    }
+
+    function suggestCategoryIcon(name) {
+        const n = normalizeCategoryName(name);
+        if (!n) return null;
+        if (CATEGORY_ICON_BY_NAME[n]) return CATEGORY_ICON_BY_NAME[n];
+        const keys = Object.keys(CATEGORY_ICON_BY_NAME).sort((a, b) => b.length - a.length);
+        for (const key of keys) {
+            if (key.length < 3) continue;
+            if (n.includes(key)) return CATEGORY_ICON_BY_NAME[key];
+        }
+        return null;
+    }
 
     // -------- Estado interno ----------
     let _idb = null;
@@ -571,9 +622,10 @@
         ensurePostIndexes();
         backfillMemberKinds();
         const bankBackfilled = backfillBankAccounts();
+        const iconsBackfilled = backfillCategoryIcons();
         await setCurrentFamilyId(serverId);
         await upsertFamily({ id: serverId, name: (opts && opts.name) || 'Familia', role: opts && opts.role });
-        if (bankBackfilled) await persist();
+        if (bankBackfilled || iconsBackfilled) await persist();
         return { seedDefaults: _seedDefaults };
     }
 
@@ -599,6 +651,38 @@
         if (cols.includes('login_enabled')) {
             run(`UPDATE members SET login_enabled = 1 WHERE login_enabled IS NULL`);
         }
+    }
+
+    /**
+     * Aplica ícones mais descritivos em categorias existentes (ex.: Pet → paw).
+     * Roda uma vez por família (meta category_icons_v2).
+     */
+    function backfillCategoryIcons() {
+        if (!_db) return false;
+        const tables = rows(`SELECT name FROM sqlite_master WHERE type='table' AND name='categories'`);
+        if (!tables.length) return false;
+        const done = one(`SELECT value FROM meta WHERE key=?`, ['category_icons_v2']);
+        if (done && String(done.value) === '1') return false;
+
+        const cats = rows(`SELECT id, name, icon FROM categories WHERE deleted_at IS NULL`);
+        let changed = false;
+        const ts = nowMs();
+        for (const c of cats) {
+            const suggested = suggestCategoryIcon(c.name);
+            if (!suggested || c.icon === suggested) continue;
+            const n = normalizeCategoryName(c.name);
+            // Atualiza genéricos ou categorias de pet (sempre patinha)
+            const generic = !c.icon || c.icon === 'help' || c.icon === 'tag' || c.icon === 'more';
+            const forcePet = /\bpet\b|pets|animal|animais|cachorro|gato/.test(n);
+            if (!generic && !forcePet) continue;
+            run(`UPDATE categories SET icon=?, updated_at=? WHERE id=?`, [suggested, ts, c.id]);
+            changed = true;
+        }
+        run(
+            `INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`,
+            ['category_icons_v2', '1']
+        );
+        return changed;
     }
 
     /** Indices que usam colunas adicionadas via ALTER — so depois do ensureSchemaColumns. */
@@ -2288,7 +2372,10 @@
             list: accountsList, get: accountGet, create: accountCreate, update: accountUpdate,
             remove: accountDelete, forMember: accountsForMember, balance: accountBalance
         },
-        categories: { list: categoriesList, create: categoryCreate, update: categoryUpdate, remove: categoryDelete },
+        categories: {
+            list: categoriesList, create: categoryCreate, update: categoryUpdate, remove: categoryDelete,
+            suggestIcon: suggestCategoryIcon
+        },
         cards:      {
             list: cardsList, get: cardGet, create: cardCreate, update: cardUpdate, remove: cardDelete,
             members: cardMembersList, memberIds: cardMemberIds, forMember: cardsForMember
