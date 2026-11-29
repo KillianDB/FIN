@@ -17,12 +17,12 @@
                 document.documentElement.setAttribute('data-theme', t);
                 var meta = document.querySelector('meta[name="theme-color"]');
                 if (meta) meta.setAttribute('content', t === 'light' ? '#eef0f3' : '#121418');
-                var icon = t === 'light' ? 'icons/icon-light.jpg' : 'icons/icon-dark.jpg';
+                var icon = t === 'light' ? '/icons/icon-light.jpg' : '/icons/icon-dark.jpg';
                 document.write('<link rel="icon" id="app-favicon" type="image/jpeg" href="' + icon + '" />');
                 document.write('<link rel="apple-touch-icon" id="app-touch-icon" href="' + icon + '" />');
             } catch (e) {
-                document.write('<link rel="icon" id="app-favicon" type="image/jpeg" href="icons/icon-dark.jpg" />');
-                document.write('<link rel="apple-touch-icon" id="app-touch-icon" href="icons/icon-dark.jpg" />');
+                document.write('<link rel="icon" id="app-favicon" type="image/jpeg" href="/icons/icon-dark.jpg" />');
+                document.write('<link rel="apple-touch-icon" id="app-touch-icon" href="/icons/icon-dark.jpg" />');
             }
         })();
     </script>
@@ -31,12 +31,12 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
-    <link rel="manifest" href="manifest.json" />
+    <link rel="manifest" href="/manifest.json" />
     <noscript>
-        <link rel="icon" type="image/jpeg" href="icons/icon-dark.jpg" />
-        <link rel="apple-touch-icon" href="icons/icon-dark.jpg" />
+        <link rel="icon" type="image/jpeg" href="/icons/icon-dark.jpg" />
+        <link rel="apple-touch-icon" href="/icons/icon-dark.jpg" />
     </noscript>
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="/styles.css" />
 
     <title>FIN</title>
 </head>
@@ -943,13 +943,13 @@
         <div id="sheet-backdrop" class="backdrop"></div>
     </div>
 
-    <script src="db.js" defer></script>
-    <script src="auth.js" defer></script>
-    <script src="app.js" defer></script>
+    <script src="/db.js" defer></script>
+    <script src="/auth.js" defer></script>
+    <script src="/app.js" defer></script>
     <script>
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
-          navigator.serviceWorker.register('service-worker.js').catch(() => {});
+          navigator.serviceWorker.register('/service-worker.js').catch(() => {});
         });
       }
     </script>

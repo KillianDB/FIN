@@ -81,7 +81,7 @@
         return t === 'light' ? 'light' : 'dark';
     }
     function appIconForTheme(theme) {
-        return theme === 'light' ? 'icons/icon-light.jpg' : 'icons/icon-dark.jpg';
+        return theme === 'light' ? '/icons/icon-light.jpg' : '/icons/icon-dark.jpg';
     }
     function setAppIcons(theme) {
         const href = appIconForTheme(theme) + '?v=' + theme;
