@@ -1068,7 +1068,10 @@
             f.amount = 0;
             f.payerId = null;
             f.categoryId = null;
-            f.date = isoDate(new Date());
+            // Se o dashboard está no período "Dia", pré-seleciona aquele dia
+            f.date = state.period === 'day'
+                ? isoDate(state.periodAnchor)
+                : isoDate(new Date());
             f.comment = '';
             f.tags = [];
             f.splitMode = 'none';
@@ -1122,15 +1125,25 @@
         });
         grid.appendChild(more);
 
-        // datas (ontem / antier / hoje / calendar)
+        // datas (hoje / ontem / anteontem / dia escolhido / calendar)
         const dr = $('#tx-date-row');
         dr.innerHTML = '';
-        const today = new Date();
+        const today = startOfDay(new Date());
         const dates = [
-            { d: new Date(today),                                   labelTop: today.getDate() + '/' + (today.getMonth()+1), labelBottom: 'hoje' },
-            { d: new Date(new Date().setDate(today.getDate()-1)),   labelTop: '',       labelBottom: 'ontem' },
-            { d: new Date(new Date().setDate(today.getDate()-2)),   labelTop: '',       labelBottom: 'anteontem' }
+            { d: new Date(today), labelTop: today.getDate() + '/' + (today.getMonth()+1), labelBottom: 'hoje' },
+            { d: (() => { const x = new Date(today); x.setDate(x.getDate()-1); return x; })(), labelTop: '', labelBottom: 'ontem' },
+            { d: (() => { const x = new Date(today); x.setDate(x.getDate()-2); return x; })(), labelTop: '', labelBottom: 'anteontem' }
         ];
+        const presetIsos = new Set(dates.map(dt => isoDate(dt.d)));
+        // Se a data do formulário não é um dos atalhos, mostra pill extra já ativo
+        if (f.date && !presetIsos.has(f.date)) {
+            const chosen = parseISO(f.date);
+            dates.unshift({
+                d: chosen,
+                labelTop: chosen.getDate() + '/' + (chosen.getMonth()+1),
+                labelBottom: 'escolhido'
+            });
+        }
         for (const dt of dates) {
             dt.labelTop = dt.labelTop || (dt.d.getDate() + '/' + (dt.d.getMonth()+1));
             const iso = isoDate(dt.d);
