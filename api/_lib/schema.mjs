@@ -3,7 +3,7 @@
  * Tabelas globais: users, sessions, magic_links, families, family_members, invites
  * Tabelas de dados (com family_id, updated_at, deleted_at para sync):
  *   members, categories, transactions, transaction_splits, tags, transaction_tags,
- *   transfers, credit_cards, + gamificação (stats, xp, badges, rewards, goals, missions, challenges)
+ *   transfers, credit_cards, credit_card_members, + gamificação (stats, xp, badges, rewards, goals, missions, challenges)
  */
 
 export const SCHEMA = `
@@ -149,6 +149,20 @@ CREATE TABLE IF NOT EXISTS credit_cards (
     FOREIGN KEY (family_id) REFERENCES families(id)
 );
 CREATE INDEX IF NOT EXISTS idx_cards_family ON credit_cards(family_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS credit_card_members (
+    id              TEXT PRIMARY KEY,
+    family_id       TEXT NOT NULL,
+    credit_card_id  TEXT NOT NULL,
+    member_id       TEXT NOT NULL,
+    updated_at      INTEGER NOT NULL,
+    deleted_at      INTEGER,
+    UNIQUE (credit_card_id, member_id),
+    FOREIGN KEY (family_id) REFERENCES families(id)
+);
+CREATE INDEX IF NOT EXISTS idx_card_mem_family ON credit_card_members(family_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_card_mem_card   ON credit_card_members(credit_card_id);
+CREATE INDEX IF NOT EXISTS idx_card_mem_member ON credit_card_members(member_id);
 
 CREATE TABLE IF NOT EXISTS transaction_splits (
     id              TEXT PRIMARY KEY,
@@ -405,6 +419,7 @@ export const SYNC_TABLES = {
     transaction_tags: ['id','family_id','transaction_id','tag_id','updated_at','deleted_at'],
     transfers: ['id','family_id','from_member_id','to_member_id','amount','date','comment','created_at','updated_at','deleted_at'],
     credit_cards: ['id','family_id','name','due_day','closing_day','color','icon','created_at','updated_at','deleted_at'],
+    credit_card_members: ['id','family_id','credit_card_id','member_id','updated_at','deleted_at'],
     family_settings: ['id','family_id','gamification_mode','mascot_stage','updated_at','deleted_at'],
     member_stats: [
         'id','family_id','member_id','xp','level','coins','streak_current','streak_best','week_points','week_key',

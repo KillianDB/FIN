@@ -243,7 +243,7 @@
         playRewardMemberId: null,
         goalContributeId: null,
         // credit card form
-        cardForm: { id: null, name: '', dueDay: 15, closingDay: 11, color: '#3d5afe' },
+        cardForm: { id: null, name: '', dueDay: 15, closingDay: 11, color: '#3d5afe', memberIds: [] },
         // dashboard period
         period: 'month',
         periodAnchor: new Date(), // ponto de referência para nav anterior/próximo
@@ -1302,12 +1302,14 @@
         });
         list.appendChild(none);
 
-        const cards = FinDB.cards.list();
+        const cards = FinDB.cards.forMember(state.txForm.payerId);
         if (!cards.length) {
             const empty = document.createElement('div');
             empty.className = 'muted';
             empty.style.padding = '12px';
-            empty.textContent = 'Nenhum cartão cadastrado. Cadastre em Menu → Cartões.';
+            empty.textContent = state.txForm.payerId
+                ? 'Nenhum cartão vinculado a este membro. Cadastre ou edite em Menu → Cartões.'
+                : 'Nenhum cartão cadastrado. Cadastre em Menu → Cartões.';
             list.appendChild(empty);
         }
         for (const c of cards) {
@@ -1849,6 +1851,10 @@
             return;
         }
         for (const c of cards) {
+            const members = FinDB.cards.members(c.id);
+            const membersLabel = members.length
+                ? members.map(m => m.name).join(', ')
+                : 'Sem membros vinculados';
             const row = document.createElement('div');
             row.className = 'row-item';
             row.innerHTML = `
@@ -1856,10 +1862,41 @@
                 <div>
                     <div class="name">${escapeHTML(c.name)}</div>
                     <div class="meta">Fecha dia ${c.closing_day} · Vence dia ${c.due_day}</div>
+                    <div class="meta">${escapeHTML(membersLabel)}</div>
                 </div>
                 <div class="pct"></div>
                 <div class="amt"></div>`;
             row.addEventListener('click', () => openCardForm(c.id));
+            list.appendChild(row);
+        }
+    }
+
+    function renderCardMembersPicker() {
+        const list = $('#card-members-list');
+        if (!list) return;
+        list.innerHTML = '';
+        const members = FinDB.members.list();
+        const cf = state.cardForm;
+        if (!members.length) {
+            list.innerHTML = `<div class="muted empty-hint">Cadastre membros em Menu → Contas / Família.</div>`;
+            return;
+        }
+        for (const m of members) {
+            const checked = cf.memberIds.includes(m.id);
+            const row = document.createElement('div');
+            row.className = 'card-member-row' + (checked ? ' checked' : '');
+            row.innerHTML = `
+                <span class="cat-icon" style="background:${m.color || '#78d68c'}">${iconHTML(m.icon || 'user', 18)}</span>
+                <div class="name">${escapeHTML(m.name)}</div>
+                <span class="check">${checked ? '✓' : ''}</span>`;
+            row.addEventListener('click', () => {
+                if (cf.memberIds.includes(m.id)) {
+                    cf.memberIds = cf.memberIds.filter(id => id !== m.id);
+                } else {
+                    cf.memberIds = [...cf.memberIds, m.id];
+                }
+                renderCardMembersPicker();
+            });
             list.appendChild(row);
         }
     }
@@ -1870,10 +1907,13 @@
             const c = FinDB.cards.get(id);
             if (!c) return;
             cf.id = c.id; cf.name = c.name; cf.dueDay = c.due_day; cf.closingDay = c.closing_day; cf.color = c.color || '#3d5afe';
+            cf.memberIds = FinDB.cards.memberIds(c.id);
             $('#card-form-title').textContent = 'Editar cartão';
             $('#btn-card-delete').hidden = false;
         } else {
             cf.id = null; cf.name = ''; cf.dueDay = 15; cf.closingDay = 11; cf.color = '#3d5afe';
+            const members = FinDB.members.list();
+            cf.memberIds = members.length === 1 ? [members[0].id] : [];
             $('#card-form-title').textContent = 'Novo cartão';
             $('#btn-card-delete').hidden = true;
         }
@@ -1882,6 +1922,7 @@
         $('#card-closing-day').value = String(cf.closingDay);
         const refresh = () => renderColorRow('#card-color-row', cf.color, (c) => { cf.color = c; refresh(); });
         refresh();
+        renderCardMembersPicker();
         showScreen('card-form');
     }
 
@@ -1893,9 +1934,15 @@
         if (!cf.name) { toast('Informe o nome do cartão.'); return; }
         if (!cf.dueDay || cf.dueDay < 1 || cf.dueDay > 31) { toast('Dia de vencimento inválido (1–31).'); return; }
         if (!cf.closingDay || cf.closingDay < 1 || cf.closingDay > 31) { toast('Dia de fechamento inválido (1–31).'); return; }
+        if (!FinDB.members.list().length) { toast('Cadastre membros antes.'); return; }
+        if (!cf.memberIds.length) { toast('Vincule pelo menos um membro ao cartão.'); return; }
+        const payload = {
+            name: cf.name, dueDay: cf.dueDay, closingDay: cf.closingDay,
+            color: cf.color, icon: 'card', memberIds: cf.memberIds
+        };
         try {
-            if (cf.id) await FinDB.cards.update(cf.id, { name: cf.name, dueDay: cf.dueDay, closingDay: cf.closingDay, color: cf.color, icon: 'card' });
-            else await FinDB.cards.create({ name: cf.name, dueDay: cf.dueDay, closingDay: cf.closingDay, color: cf.color, icon: 'card' });
+            if (cf.id) await FinDB.cards.update(cf.id, payload);
+            else await FinDB.cards.create(payload);
             toast('Cartão salvo.');
             showScreen('cards');
             renderCards();
@@ -2106,6 +2153,13 @@
                 <div></div>`;
             row.addEventListener('click', () => {
                 state.txForm.payerId = m.id;
+                if (state.txForm.creditCardId) {
+                    const allowed = FinDB.cards.forMember(m.id).some(c => c.id === state.txForm.creditCardId);
+                    if (!allowed) {
+                        state.txForm.creditCardId = null;
+                        state.txForm.installmentCount = 1;
+                    }
+                }
                 closeSheet('sheet-tx-account');
                 renderTxForm();
             });

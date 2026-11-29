@@ -120,6 +120,15 @@
             updated_at   INTEGER NOT NULL,
             deleted_at   INTEGER
         );
+        CREATE TABLE IF NOT EXISTS credit_card_members (
+            id              TEXT PRIMARY KEY,
+            family_id       TEXT NOT NULL,
+            credit_card_id  TEXT NOT NULL,
+            member_id       TEXT NOT NULL,
+            updated_at      INTEGER NOT NULL,
+            deleted_at      INTEGER,
+            UNIQUE (credit_card_id, member_id)
+        );
         CREATE TABLE IF NOT EXISTS transaction_splits (
             id             TEXT PRIMARY KEY,
             family_id      TEXT NOT NULL,
@@ -314,6 +323,9 @@
         CREATE INDEX IF NOT EXISTS idx_mem_updated ON members(updated_at);
         CREATE INDEX IF NOT EXISTS idx_cat_updated ON categories(updated_at);
         CREATE INDEX IF NOT EXISTS idx_card_updated ON credit_cards(updated_at);
+        CREATE INDEX IF NOT EXISTS idx_card_mem_updated ON credit_card_members(updated_at);
+        CREATE INDEX IF NOT EXISTS idx_card_mem_card ON credit_card_members(credit_card_id);
+        CREATE INDEX IF NOT EXISTS idx_card_mem_member ON credit_card_members(member_id);
     `;
 
     // Tabelas e colunas usadas no sync (precisam casar com api/_lib/schema.mjs SYNC_TABLES)
@@ -334,6 +346,7 @@
         transaction_tags: ['id','family_id','transaction_id','tag_id','updated_at','deleted_at'],
         transfers: ['id','family_id','from_member_id','to_member_id','amount','date','comment','created_at','updated_at','deleted_at'],
         credit_cards: ['id','family_id','name','due_day','closing_day','color','icon','created_at','updated_at','deleted_at'],
+        credit_card_members: ['id','family_id','credit_card_id','member_id','updated_at','deleted_at'],
         family_settings: ['id','family_id','gamification_mode','mascot_stage','updated_at','deleted_at'],
         member_stats: [
             'id','family_id','member_id','xp','level','coins','streak_current','streak_best','week_points','week_key',
@@ -677,7 +690,22 @@
                  || one(`SELECT 1 AS x FROM transaction_splits WHERE deleted_at IS NULL AND member_id=? LIMIT 1`, [id])
                  || one(`SELECT 1 AS x FROM transfers      WHERE deleted_at IS NULL AND (from_member_id=? OR to_member_id=?) LIMIT 1`, [id, id]);
         if (has) throw new Error('Existem transacoes vinculadas a este membro. Apague-as antes.');
+        const sole = one(
+            `SELECT ccm.credit_card_id AS id
+               FROM credit_card_members ccm
+              WHERE ccm.deleted_at IS NULL AND ccm.member_id=?
+                AND NOT EXISTS (
+                    SELECT 1 FROM credit_card_members o
+                     WHERE o.deleted_at IS NULL
+                       AND o.credit_card_id = ccm.credit_card_id
+                       AND o.member_id != ?
+                )
+              LIMIT 1`,
+            [id, id]
+        );
+        if (sole) throw new Error('Este membro e o unico vinculado a um cartao. Vincule outro membro ao cartao antes.');
         const ts = nowMs();
+        run(`UPDATE credit_card_members SET deleted_at=?, updated_at=? WHERE member_id=? AND deleted_at IS NULL`, [ts, ts, id]);
         run(`UPDATE members SET deleted_at=?, updated_at=? WHERE id=?`, [ts, ts, id]);
         await persist();
     }
@@ -945,29 +973,88 @@
     function cardGet(id) {
         return one(`SELECT * FROM credit_cards WHERE id=? AND deleted_at IS NULL`, [id]);
     }
-    async function cardCreate({ name, dueDay, closingDay, color, icon }) {
+    function cardMembersList(cardId) {
+        return rows(
+            `SELECT m.*
+               FROM credit_card_members ccm
+               JOIN members m ON m.id = ccm.member_id AND m.deleted_at IS NULL
+              WHERE ccm.deleted_at IS NULL AND ccm.credit_card_id=?
+              ORDER BY m.name ASC`,
+            [cardId]
+        );
+    }
+    function cardMemberIds(cardId) {
+        return cardMembersList(cardId).map(m => m.id);
+    }
+    /** Cartões disponíveis para um membro (legado sem vínculo aparece para todos). */
+    function cardsForMember(memberId) {
+        const all = cardsList();
+        if (!memberId) return all;
+        return all.filter(c => {
+            const ids = cardMemberIds(c.id);
+            return !ids.length || ids.includes(memberId);
+        });
+    }
+    function _normalizeMemberIds(memberIds) {
+        const ids = [...new Set((memberIds || []).map(id => String(id || '').trim()).filter(Boolean))];
+        if (!ids.length) throw new Error('Vincule pelo menos um membro ao cartao.');
+        for (const mid of ids) {
+            const m = one(`SELECT id FROM members WHERE id=? AND deleted_at IS NULL`, [mid]);
+            if (!m) throw new Error('Membro vinculado invalido.');
+        }
+        return ids;
+    }
+    function _setCardMembers(cardId, memberIds) {
+        const ids = _normalizeMemberIds(memberIds);
+        const ts = nowMs();
+        run(
+            `UPDATE credit_card_members SET deleted_at=?, updated_at=?
+              WHERE credit_card_id=? AND deleted_at IS NULL`,
+            [ts, ts, cardId]
+        );
+        for (const mid of ids) {
+            const existing = one(
+                `SELECT id FROM credit_card_members WHERE credit_card_id=? AND member_id=?`,
+                [cardId, mid]
+            );
+            if (existing) {
+                run(`UPDATE credit_card_members SET deleted_at=NULL, updated_at=? WHERE id=?`, [ts, existing.id]);
+            } else {
+                run(
+                    `INSERT INTO credit_card_members(id,family_id,credit_card_id,member_id,updated_at)
+                     VALUES (?,?,?,?,?)`,
+                    [uid(), fid(), cardId, mid, ts]
+                );
+            }
+        }
+    }
+    async function cardCreate({ name, dueDay, closingDay, color, icon, memberIds }) {
         const d = Number(dueDay), c = Number(closingDay);
         if (!name || !name.trim()) throw new Error('Informe o nome do cartao.');
         if (!Number.isInteger(d) || d < 1 || d > 31) throw new Error('Dia de vencimento invalido (1-31).');
         if (!Number.isInteger(c) || c < 1 || c > 31) throw new Error('Dia de virada da fatura invalido (1-31).');
+        const ids = _normalizeMemberIds(memberIds);
         const id = uid(); const ts = nowMs();
         run(
             `INSERT INTO credit_cards(id,family_id,name,due_day,closing_day,color,icon,created_at,updated_at)
              VALUES (?,?,?,?,?,?,?,?,?)`,
             [id, fid(), name.trim(), d, c, color || '#3d5afe', icon || 'card', ts, ts]
         );
+        _setCardMembers(id, ids);
         await persist();
         return cardGet(id);
     }
-    async function cardUpdate(id, { name, dueDay, closingDay, color, icon }) {
+    async function cardUpdate(id, { name, dueDay, closingDay, color, icon, memberIds }) {
         const d = Number(dueDay), c = Number(closingDay);
         if (!name || !name.trim()) throw new Error('Informe o nome do cartao.');
         if (!Number.isInteger(d) || d < 1 || d > 31) throw new Error('Dia de vencimento invalido (1-31).');
         if (!Number.isInteger(c) || c < 1 || c > 31) throw new Error('Dia de virada da fatura invalido (1-31).');
+        const ids = _normalizeMemberIds(memberIds);
         run(
             `UPDATE credit_cards SET name=?, due_day=?, closing_day=?, color=?, icon=?, updated_at=? WHERE id=?`,
             [name.trim(), d, c, color || '#3d5afe', icon || 'card', nowMs(), id]
         );
+        _setCardMembers(id, ids);
         await persist();
     }
     async function cardDelete(id) {
@@ -977,6 +1064,7 @@
         );
         if (has) throw new Error('Existem compras neste cartao. Apague-as antes.');
         const ts = nowMs();
+        run(`UPDATE credit_card_members SET deleted_at=?, updated_at=? WHERE credit_card_id=? AND deleted_at IS NULL`, [ts, ts, id]);
         run(`UPDATE credit_cards SET deleted_at=?, updated_at=? WHERE id=?`, [ts, ts, id]);
         await persist();
     }
@@ -1892,7 +1980,10 @@
         // entidades
         members:    { list: membersList, create: memberCreate, update: memberUpdate, remove: memberDelete },
         categories: { list: categoriesList, create: categoryCreate, update: categoryUpdate, remove: categoryDelete },
-        cards:      { list: cardsList, get: cardGet, create: cardCreate, update: cardUpdate, remove: cardDelete },
+        cards:      {
+            list: cardsList, get: cardGet, create: cardCreate, update: cardUpdate, remove: cardDelete,
+            members: cardMembersList, memberIds: cardMemberIds, forMember: cardsForMember
+        },
         tx:         { list: txList, get: txGet, create: txCreate, update: txUpdate, remove: txDelete,
                       createInstallments: txCreateInstallments, previewInstallments,
                       firstDueDate, installmentDueDates,
