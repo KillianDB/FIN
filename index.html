@@ -236,7 +236,7 @@
             </header>
 
             <div class="accounts-total">
-                <div class="muted">Total:</div>
+                <div class="muted">Total das contas:</div>
                 <div class="big-amount" id="accounts-total">R$ 0</div>
             </div>
 
@@ -252,6 +252,15 @@
                         <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3z"/></svg>
                     </span>
                     <span>Nova<br/>transferência</span>
+                </button>
+            </div>
+
+            <div class="accounts-actions" style="margin-top:0">
+                <button class="action-card" id="btn-manage-members" type="button">
+                    <span class="action-icon green">
+                        <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
+                    </span>
+                    <span>Membros da<br/>família</span>
                 </button>
             </div>
 
@@ -413,7 +422,7 @@
         ====================== -->
         <div id="sheet-account" class="sheet" aria-hidden="true">
             <div class="sheet-handle"></div>
-            <h2 class="sheet-title">Selecionar conta</h2>
+            <h2 class="sheet-title">Selecionar membro</h2>
             <div class="row-toggle">
                 <span>Ocultar saldo da Tela inicial</span>
                 <label class="toggle">
@@ -456,13 +465,8 @@
             </div>
 
             <div class="field">
-                <div class="field-label">Conta <span class="req">*</span></div>
+                <div class="field-label" id="tx-source-label">Conta ou cartão <span class="req">*</span></div>
                 <button class="field-value" id="tx-account-select" type="button">Não selecionado</button>
-            </div>
-
-            <div class="field" id="tx-card-field" hidden>
-                <div class="field-label">Cartão de crédito</div>
-                <button class="field-value" id="tx-card-select" type="button">À vista / sem cartão</button>
             </div>
 
             <div class="field" id="tx-installments-field" hidden>
@@ -582,40 +586,28 @@
         </div>
 
         <!-- =====================
-             ADD/EDIT ACCOUNT (full)
+             ADD/EDIT BANK ACCOUNT (full)
         ====================== -->
         <section id="screen-account-form" class="screen">
             <header class="top-bar">
                 <button class="icon-btn" data-back aria-label="Voltar">
                     <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z"/></svg>
                 </button>
-                <h1 class="title" id="account-form-title">Criar conta / membro</h1>
+                <h1 class="title" id="account-form-title">Nova conta bancária</h1>
                 <button class="icon-btn" id="btn-account-delete" hidden aria-label="Apagar">
                     <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
                 </button>
             </header>
 
             <div class="field">
-                <div class="field-label">Nome do membro / conta</div>
-                <input id="account-name" type="text" class="text-input" placeholder="Ex.: Killian" />
+                <div class="field-label">Nome da conta</div>
+                <input id="account-name" type="text" class="text-input" placeholder="Ex.: Nubank, Itaú, Carteira" />
             </div>
 
             <div class="field">
-                <div class="field-label">Perfil na família</div>
-                <div class="kind-row" id="account-kind-row">
-                    <button type="button" class="kind-chip active" data-kind="adult">Adulto</button>
-                    <button type="button" class="kind-chip" data-kind="teen">Adolescente</button>
-                    <button type="button" class="kind-chip" data-kind="child">Criança</button>
-                </div>
-                <p class="muted small">Membros já existentes foram migrados como adulto. Ajuste para kids/teens quando fizer sentido.</p>
-            </div>
-
-            <div class="field" id="account-allowance-fields" hidden>
-                <div class="field-label">Mesada (opcional)</div>
-                <div class="row">
-                    <input id="account-allowance-amount" type="number" step="0.01" class="text-input flat half" placeholder="Valor" />
-                    <input id="account-allowance-day" type="number" min="1" max="31" class="text-input flat half" placeholder="Dia" />
-                </div>
+                <div class="field-label">Titular (membro da família) <span class="req">*</span></div>
+                <button class="field-value" id="account-member-select" type="button">Não selecionado</button>
+                <p class="muted small">Membros vêm do owner ou de convites em Gerenciar família. Para kids/teens locais, use “Novo membro”.</p>
             </div>
 
             <div class="field-label section-title">Ícone</div>
@@ -627,6 +619,73 @@
             <div class="bottom-spacer"></div>
             <button id="btn-account-save" class="bottom-cta">Salvar</button>
         </section>
+
+        <!-- =====================
+             ADD/EDIT FAMILY MEMBER (local profile)
+        ====================== -->
+        <section id="screen-member-form" class="screen">
+            <header class="top-bar">
+                <button class="icon-btn" data-back aria-label="Voltar">
+                    <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z"/></svg>
+                </button>
+                <h1 class="title" id="member-form-title">Novo membro</h1>
+                <button class="icon-btn" id="btn-member-delete" hidden aria-label="Apagar">
+                    <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                </button>
+            </header>
+
+            <div class="field">
+                <div class="field-label">Nome</div>
+                <input id="member-name" type="text" class="text-input" placeholder="Ex.: Killian" />
+            </div>
+
+            <div class="field">
+                <div class="field-label">Perfil na família</div>
+                <div class="kind-row" id="member-kind-row">
+                    <button type="button" class="kind-chip active" data-kind="adult">Adulto</button>
+                    <button type="button" class="kind-chip" data-kind="teen">Adolescente</button>
+                    <button type="button" class="kind-chip" data-kind="child">Criança</button>
+                </div>
+            </div>
+
+            <div class="field" id="member-allowance-fields" hidden>
+                <div class="field-label">Mesada (opcional)</div>
+                <div class="row">
+                    <input id="member-allowance-amount" type="number" step="0.01" class="text-input flat half" placeholder="Valor" />
+                    <input id="member-allowance-day" type="number" min="1" max="31" class="text-input flat half" placeholder="Dia" />
+                </div>
+            </div>
+
+            <div class="field-label section-title">Ícone</div>
+            <div class="cat-grid scroll" id="member-icon-grid"></div>
+
+            <div class="field-label section-title">Cor</div>
+            <div class="color-row" id="member-color-row"></div>
+
+            <div class="bottom-spacer"></div>
+            <button id="btn-member-save" class="bottom-cta">Salvar</button>
+        </section>
+
+        <div id="sheet-account-member" class="sheet" aria-hidden="true">
+            <div class="sheet-handle"></div>
+            <h2 class="sheet-title">Titular da conta</h2>
+            <div id="account-member-picker" class="picker-list"></div>
+            <div class="sheet-actions">
+                <button class="btn-text" id="btn-account-new-member">NOVO MEMBRO</button>
+                <button class="btn-text" data-close-sheet="sheet-account-member">CANCELAR</button>
+            </div>
+        </div>
+
+        <div id="sheet-members" class="sheet tall" aria-hidden="true">
+            <div class="sheet-handle"></div>
+            <h2 class="sheet-title">Membros da família</h2>
+            <p class="muted small" style="padding:0 4px 8px">Perfis financeiros (filtro do app, divisão, gamificação). Login/convites ficam em Gerenciar família.</p>
+            <div id="members-manage-list" class="picker-list"></div>
+            <div class="sheet-actions">
+                <button class="btn-text primary" id="btn-sheet-new-member">NOVO MEMBRO</button>
+                <button class="btn-text" data-close-sheet="sheet-members">FECHAR</button>
+            </div>
+        </div>
 
         <!-- =====================
              FAMILY PLAY (placar + recompensas + missões)
@@ -757,7 +816,7 @@
         ====================== -->
         <div id="sheet-tx-account" class="sheet" aria-hidden="true">
             <div class="sheet-handle"></div>
-            <h2 class="sheet-title">Selecionar quem pagou / recebeu</h2>
+            <h2 class="sheet-title" id="tx-source-sheet-title">Selecionar conta ou cartão</h2>
             <div id="tx-account-picker" class="picker-list"></div>
             <div class="sheet-actions">
                 <button class="btn-text" data-close-sheet="sheet-tx-account">CANCELAR</button>

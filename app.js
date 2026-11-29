@@ -233,6 +233,7 @@
             type: 'expense',
             amount: 0,
             payerId: null,
+            accountId: null,
             categoryId: null,
             date: isoDate(new Date()),
             comment: '',
@@ -247,8 +248,11 @@
         },
         // category form
         catForm: { id: null, name: '', type: 'expense', icon: 'help', color: '#78d68c', budget: null },
-        // member form
+        // member form (perfil da família)
         memForm: { id: null, name: '', icon: 'user', color: '#78d68c', kind: 'adult', allowanceAmount: null, allowanceDay: null },
+        // bank account form
+        bankForm: { id: null, name: '', memberId: null, icon: 'bank', color: '#78d68c' },
+        memberFormReturnTo: 'accounts', // 'accounts' | 'account-form'
         playTab: 'board',
         playRewardMemberId: null,
         goalContributeId: null,
@@ -258,7 +262,7 @@
         period: 'month',
         periodAnchor: new Date(), // ponto de referência para nav anterior/próximo
         periodCustom: null, // {from, to}
-        accountFilterId: 'total', // 'total' or memberId
+        accountFilterId: 'total', // 'total' or memberId — filtro do header por membro
         hideBalance: false,
         // tx list filters
         txFilter: { type: 'all', memberId: '', from: '', to: '' },
@@ -891,7 +895,7 @@
                 hud.onboarding.hasBudget ? '✓' : '3'
             ];
             quest.hidden = false;
-            quest.textContent = `Começando: conta ${steps[0]} · lançamento ${steps[1]} · orçamento ${steps[2]}`;
+            quest.textContent = `Começando: membro ${steps[0]} · lançamento ${steps[1]} · orçamento ${steps[2]}`;
         } else if (hud.challenge && hud.challenge.status === 'active') {
             quest.hidden = false;
             quest.textContent = `${hud.challenge.title}: ${hud.challenge.progress_value || 0}/${hud.challenge.target_value || 7}`;
@@ -1010,18 +1014,21 @@
         const cats = indexBy(FinDB.categories.list(), 'id');
         const members = indexBy(FinDB.members.list(), 'id');
         const cards = indexBy(FinDB.cards.list(), 'id');
+        const accounts = indexBy(FinDB.accounts.list(), 'id');
         for (const t of txs) {
             const cat = cats[t.category_id];
             const member = members[t.payer_id];
             const card = t.credit_card_id ? cards[t.credit_card_id] : null;
+            const acc = t.account_id ? accounts[t.account_id] : null;
+            const source = card ? card.name : (acc ? acc.name : null);
             const splits = FinDB.tx.get(t.id).splits;
             const instBadge = (t.installment_count && t.installment_count > 1)
                 ? `<span class="split-badge">${t.installment_number}/${t.installment_count}</span>`
                 : '';
             const splitBadge = splits.length ? '<span class="split-badge">dividida</span>' : '';
             const metaParts = [
-                member ? member.name : '?',
-                card ? card.name : null,
+                member ? member.name : null,
+                source,
                 parseISO(t.date).toLocaleDateString('pt-BR'),
                 t.comment || null
             ].filter(Boolean);
@@ -1057,6 +1064,7 @@
             f.type = tx.type;
             f.amount = Number(tx.amount);
             f.payerId = tx.payer_id;
+            f.accountId = tx.account_id || null;
             f.categoryId = tx.category_id;
             f.date = tx.purchase_date || tx.date;
             f.comment = tx.comment || '';
@@ -1080,6 +1088,7 @@
             f.type = state.homeTab;
             f.amount = 0;
             f.payerId = null;
+            f.accountId = null;
             f.categoryId = null;
             // Se o dashboard está no período "Dia", pré-seleciona aquele dia
             f.date = state.period === 'day'
@@ -1094,6 +1103,14 @@
             f.installmentGroupId = null;
             f.installmentNumber = null;
             f.purchaseDate = null;
+            const preferredMember = state.accountFilterId !== 'total' ? state.accountFilterId : null;
+            const pool = preferredMember
+                ? FinDB.accounts.forMember(preferredMember)
+                : FinDB.accounts.list();
+            if (pool.length === 1) {
+                f.accountId = pool[0].id;
+                f.payerId = pool[0].member_id;
+            }
             $('#tx-form-title').textContent = 'Adicionar transações';
             $('#btn-tx-delete').hidden = true;
         }
@@ -1109,9 +1126,26 @@
         $('#tx-amount').value = f.amount ? String(Number(f.amount)).replace('.', ',') : '0';
         $('#tx-amount').classList.toggle('income', f.type === 'income');
 
-        const member = f.payerId ? FinDB.members.list().find(m => m.id === f.payerId) : null;
-        $('#tx-account-select').textContent = member ? member.name : 'Não selecionado';
-        $('#tx-account-select').style.color = member ? 'var(--primary-2)' : 'var(--danger)';
+        const sourceLabel = $('#tx-source-label');
+        if (sourceLabel) {
+            sourceLabel.innerHTML = f.type === 'income'
+                ? 'Conta bancária <span class="req">*</span>'
+                : 'Conta ou cartão <span class="req">*</span>';
+        }
+        const acc = f.accountId ? FinDB.accounts.get(f.accountId) : null;
+        const card = f.creditCardId ? FinDB.cards.get(f.creditCardId) : null;
+        if (card) {
+            const members = FinDB.cards.members(card.id).map(m => m.name).join(', ');
+            $('#tx-account-select').textContent = members ? `${card.name} · ${members}` : card.name;
+            $('#tx-account-select').style.color = 'var(--primary-2)';
+        } else if (acc) {
+            const label = acc.member_name ? `${acc.name} · ${acc.member_name}` : acc.name;
+            $('#tx-account-select').textContent = label;
+            $('#tx-account-select').style.color = 'var(--primary-2)';
+        } else {
+            $('#tx-account-select').textContent = 'Não selecionado';
+            $('#tx-account-select').style.color = 'var(--danger)';
+        }
 
         // categorias por tipo
         const grid = $('#tx-cat-grid');
@@ -1174,12 +1208,8 @@
         calBtn.addEventListener('click', openTxDatePicker);
         dr.appendChild(calBtn);
 
-        // cartão / parcelas — só em despesas
-        const showCard = f.type === 'expense';
-        $('#tx-card-field').hidden = !showCard;
-        const card = f.creditCardId ? FinDB.cards.get(f.creditCardId) : null;
-        $('#tx-card-select').textContent = card ? card.name : 'À vista / sem cartão';
-        const showInst = showCard && !!f.creditCardId && !f.id;
+        // parcelas — só despesa no cartão (nova)
+        const showInst = f.type === 'expense' && !!f.creditCardId && !f.id;
         $('#tx-installments-field').hidden = !showInst;
         if (showInst) {
             $('#tx-installments').value = String(f.installmentCount || 1);
@@ -1188,12 +1218,12 @@
             $('#tx-installments-preview').textContent = '';
         }
 
-        // ao editar parcela, mostra info fixa
+        // ao editar parcela / compra no cartão
         const dateHint = $('#tx-date-hint');
         if (f.id && f.creditCardId && f.installmentCount > 1) {
             dateHint.hidden = false;
             dateHint.textContent = `Parcela ${f.installmentNumber}/${f.installmentCount} · vencimento na fatura. A data acima é a da compra original.`;
-        } else if (showCard && f.creditCardId) {
+        } else if (f.type === 'expense' && f.creditCardId) {
             dateHint.hidden = false;
             dateHint.textContent = 'Data da compra — as parcelas entram nas faturas conforme o fechamento do cartão.';
         } else {
@@ -1295,61 +1325,19 @@
         }
     }
 
-    function openTxCardPicker() {
-        const list = $('#tx-card-picker');
-        list.innerHTML = '';
-        const none = document.createElement('div');
-        none.className = 'picker-row' + (!state.txForm.creditCardId ? ' selected' : '');
-        none.innerHTML = `
-            <span class="radio-dot"></span>
-            <span class="cat-icon sm" style="background:var(--muted-icon)">${iconHTML('wallet', 18)}</span>
-            <div><div class="name">À vista / sem cartão</div></div>
-            <div></div>`;
-        none.addEventListener('click', () => {
-            state.txForm.creditCardId = null;
-            state.txForm.installmentCount = 1;
-            closeSheet('sheet-tx-card');
-            renderTxForm();
-        });
-        list.appendChild(none);
-
-        const cards = FinDB.cards.forMember(state.txForm.payerId);
-        if (!cards.length) {
-            const empty = document.createElement('div');
-            empty.className = 'muted';
-            empty.style.padding = '12px';
-            empty.textContent = state.txForm.payerId
-                ? 'Nenhum cartão vinculado a este membro. Cadastre ou edite em Menu → Cartões.'
-                : 'Nenhum cartão cadastrado. Cadastre em Menu → Cartões.';
-            list.appendChild(empty);
-        }
-        for (const c of cards) {
-            const row = document.createElement('div');
-            row.className = 'picker-row' + (state.txForm.creditCardId === c.id ? ' selected' : '');
-            row.innerHTML = `
-                <span class="radio-dot"></span>
-                <span class="cat-icon sm" style="background:${c.color || '#3d5afe'}">${iconHTML(c.icon || 'card', 18)}</span>
-                <div>
-                    <div class="name">${escapeHTML(c.name)}</div>
-                    <div class="muted small">Fecha dia ${c.closing_day} · Vence dia ${c.due_day}</div>
-                </div>
-                <div></div>`;
-            row.addEventListener('click', () => {
-                state.txForm.creditCardId = c.id;
-                if (!state.txForm.installmentCount) state.txForm.installmentCount = 1;
-                closeSheet('sheet-tx-card');
-                renderTxForm();
-            });
-            list.appendChild(row);
-        }
-        openSheet('sheet-tx-card');
-    }
-
     async function saveTxForm() {
         const f = state.txForm;
         const amount = parseFloat(String($('#tx-amount').value || '0').replace(',', '.')) || 0;
         if (!amount || amount <= 0) { toast('Informe um valor válido.'); return; }
-        if (!f.payerId) { toast('Selecione quem ' + (f.type === 'income' ? 'recebeu' : 'pagou') + '.'); return; }
+        if (f.type === 'income') {
+            if (!f.accountId) { toast('Selecione a conta bancária.'); return; }
+            f.creditCardId = null;
+        } else if (!f.accountId && !f.creditCardId) {
+            toast('Selecione uma conta bancária ou um cartão.');
+            return;
+        }
+        if (f.creditCardId) f.accountId = null;
+        if (f.accountId) f.creditCardId = null;
         if (!f.categoryId) { toast('Selecione uma categoria.'); return; }
 
         f.amount = amount;
@@ -1380,9 +1368,11 @@
                 const existing = FinDB.tx.get(f.id);
                 const dueDate = existing && existing.credit_card_id ? existing.date : f.date;
                 await FinDB.tx.update(f.id, {
-                    type: f.type, amount, payerId: f.payerId, categoryId: f.categoryId,
+                    type: f.type, amount, payerId: f.payerId,
+                    accountId: f.creditCardId ? null : f.accountId,
+                    categoryId: f.categoryId,
                     date: dueDate, comment: f.comment, splits: finalSplits, tags: f.tags,
-                    creditCardId: f.creditCardId,
+                    creditCardId: f.creditCardId || null,
                     purchaseDate: f.creditCardId ? f.date : null
                 });
                 toast('Transação atualizada.');
@@ -1399,7 +1389,7 @@
                     : 'Despesa no cartão adicionada.'));
             } else {
                 const created = await FinDB.tx.create({
-                    type: f.type, amount, payerId: f.payerId, categoryId: f.categoryId,
+                    type: f.type, amount, payerId: f.payerId, accountId: f.accountId, categoryId: f.categoryId,
                     date: f.date, comment: f.comment, splits: finalSplits, tags: f.tags,
                     createdByUserId: state.user && state.user.id
                 });
@@ -1757,98 +1747,231 @@
         tot.innerHTML = `Soma: <strong style="color:${Math.abs(sum-100)<0.5?'var(--primary-2)':'var(--warn)'}">${sum.toFixed(2)}%</strong> (precisa ser 100%)`;
     }
 
-    // ============== Accounts (Members) ==============
+    // ============== Contas bancárias ==============
     function renderAccounts() {
-        const total = FinDB.members.list().reduce((s, m) => s + FinDB.tx.balance(m.id, {}), 0);
+        const accounts = FinDB.accounts.list();
+        const total = accounts.reduce((s, a) => s + FinDB.accounts.balance(a.id, {}), 0);
         $('#accounts-total').textContent = fmtBRL(total);
 
         const list = $('#accounts-list');
         list.innerHTML = '';
-        const members = FinDB.members.list();
-        if (!members.length) {
-            list.innerHTML = `<div class="muted" style="text-align:center;padding:18px">Adicione membros (família) usando o botão +.</div>`;
+        if (!FinDB.members.list().length) {
+            list.innerHTML = `<div class="muted" style="text-align:center;padding:18px">Cadastre um membro da família (owner/convite ou “Membros da família”) antes de criar contas.</div>`;
             return;
         }
-        for (const m of members) {
+        if (!accounts.length) {
+            list.innerHTML = `<div class="muted" style="text-align:center;padding:18px">Nenhuma conta bancária. Use + para cadastrar.</div>`;
+            return;
+        }
+        for (const a of accounts) {
             const row = document.createElement('div');
             row.className = 'row-item';
-            const balance = FinDB.tx.balance(m.id, {});
-            const st = FinDB.game && FinDB.game.getStats(m.id);
+            const balance = FinDB.accounts.balance(a.id, {});
             row.innerHTML = `
-                <span class="cat-icon" style="background:${m.color || '#78d68c'}">${iconHTML(m.icon || 'user', 22)}</span>
-                <div class="name">${escapeHTML(m.name)}<span class="kind-badge">${kindLabel(m.kind || 'adult')}</span>
-                    <div class="sub">${st ? `Nv.${st.level || 1} · ${st.coins || 0} coins · streak ${st.streak_current || 0}` : ''}</div>
+                <span class="cat-icon" style="background:${a.color || '#78d68c'}">${iconHTML(a.icon || 'bank', 22)}</span>
+                <div class="name">${escapeHTML(a.name)}
+                    <div class="sub">${escapeHTML(a.member_name || 'Sem titular')}</div>
                 </div>
                 <div class="pct"></div>
                 <div class="amt">${fmtBRL(balance)}</div>`;
-            row.addEventListener('click', () => openMemberForm(m.id));
+            row.addEventListener('click', () => openBankAccountForm(a.id));
             list.appendChild(row);
         }
     }
 
+    function syncAccountMemberSelect() {
+        const bf = state.bankForm;
+        const m = bf.memberId ? FinDB.members.list().find(x => x.id === bf.memberId) : null;
+        const el = $('#account-member-select');
+        if (!el) return;
+        el.textContent = m ? m.name : 'Não selecionado';
+        el.style.color = m ? 'var(--primary-2)' : 'var(--danger)';
+    }
+
+    function openBankAccountForm(id) {
+        const bf = state.bankForm;
+        if (id) {
+            const a = FinDB.accounts.get(id);
+            if (!a) return;
+            bf.id = a.id; bf.name = a.name; bf.memberId = a.member_id;
+            bf.icon = a.icon || 'bank'; bf.color = a.color || '#78d68c';
+            $('#account-form-title').textContent = 'Editar conta bancária';
+            $('#btn-account-delete').hidden = false;
+        } else {
+            const members = FinDB.members.list();
+            if (!members.length) {
+                toast('Cadastre um membro da família antes.');
+                openMembersSheet();
+                return;
+            }
+            bf.id = null; bf.name = ''; bf.memberId = members.length === 1 ? members[0].id : null;
+            bf.icon = 'bank'; bf.color = '#78d68c';
+            $('#account-form-title').textContent = 'Nova conta bancária';
+            $('#btn-account-delete').hidden = true;
+        }
+        $('#account-name').value = bf.name;
+        syncAccountMemberSelect();
+        const refresh = () => {
+            renderIconGrid('#account-icon-grid', bf.icon, (k) => { bf.icon = k; refresh(); }, bf.color);
+            renderColorRow('#account-color-row', bf.color, (c) => { bf.color = c; refresh(); });
+        };
+        refresh();
+        showScreen('account-form');
+    }
+
+    function openAccountMemberPicker() {
+        const list = $('#account-member-picker');
+        list.innerHTML = '';
+        const members = FinDB.members.list();
+        if (!members.length) {
+            list.innerHTML = `<div class="muted" style="padding:12px">Nenhum membro. Use “Novo membro”.</div>`;
+        }
+        for (const m of members) {
+            const row = document.createElement('div');
+            row.className = 'picker-row' + (state.bankForm.memberId === m.id ? ' selected' : '');
+            row.innerHTML = `
+                <span class="radio-dot"></span>
+                <span class="cat-icon sm" style="background:${m.color || '#78d68c'}">${iconHTML(m.icon || 'user', 18)}</span>
+                <div><div class="name">${escapeHTML(m.name)}</div><div class="meta">${kindLabel(m.kind || 'adult')}</div></div>
+                <div></div>`;
+            row.addEventListener('click', () => {
+                state.bankForm.memberId = m.id;
+                syncAccountMemberSelect();
+                closeSheet('sheet-account-member');
+            });
+            list.appendChild(row);
+        }
+        openSheet('sheet-account-member');
+    }
+
+    async function saveBankAccountForm() {
+        const bf = state.bankForm;
+        bf.name = ($('#account-name').value || '').trim();
+        if (!bf.name) { toast('Informe o nome da conta.'); return; }
+        if (!bf.memberId) { toast('Selecione o titular (membro da família).'); return; }
+        try {
+            if (bf.id) await FinDB.accounts.update(bf.id, { name: bf.name, memberId: bf.memberId, icon: bf.icon, color: bf.color });
+            else await FinDB.accounts.create({ name: bf.name, memberId: bf.memberId, icon: bf.icon, color: bf.color });
+            toast('Conta salva.');
+            showScreen('accounts');
+            renderAll();
+        } catch (e) { toast('Erro: ' + (e.message || e)); }
+    }
+
+    async function deleteBankAccount() {
+        const bf = state.bankForm;
+        if (!bf.id) return;
+        const ok = await confirmAction('Apagar conta bancária', 'Tem certeza? Esta ação não pode ser desfeita.');
+        if (!ok) return;
+        try { await FinDB.accounts.remove(bf.id); toast('Apagada.'); showScreen('accounts'); renderAll(); }
+        catch (e) { toast(e.message || e); }
+    }
+
+    function openMembersSheet() {
+        const list = $('#members-manage-list');
+        list.innerHTML = '';
+        const members = FinDB.members.list();
+        if (!members.length) {
+            list.innerHTML = `<div class="muted" style="padding:12px">Nenhum membro ainda.</div>`;
+        }
+        for (const m of members) {
+            const row = document.createElement('div');
+            row.className = 'picker-row';
+            const bal = FinDB.tx.balance(m.id, {});
+            row.innerHTML = `
+                <span class="cat-icon sm" style="background:${m.color || '#78d68c'}">${iconHTML(m.icon || 'user', 18)}</span>
+                <div>
+                    <div class="name">${escapeHTML(m.name)} <span class="kind-badge">${kindLabel(m.kind || 'adult')}</span></div>
+                    <div class="meta">${fmtBRL(bal)}</div>
+                </div>
+                <div></div>`;
+            row.addEventListener('click', () => {
+                closeSheet('sheet-members');
+                openMemberForm(m.id, 'accounts');
+            });
+            list.appendChild(row);
+        }
+        openSheet('sheet-members');
+    }
+
     function syncKindChips() {
-        $$('#account-kind-row .kind-chip').forEach(b => {
+        $$('#member-kind-row .kind-chip').forEach(b => {
             b.classList.toggle('active', b.dataset.kind === state.memForm.kind);
         });
         const showAllow = state.memForm.kind === 'child' || state.memForm.kind === 'teen';
-        $('#account-allowance-fields').hidden = !showAllow;
+        const allowEl = $('#member-allowance-fields');
+        if (allowEl) allowEl.hidden = !showAllow;
     }
 
-    function openMemberForm(id) {
+    function openMemberForm(id, returnTo) {
+        state.memberFormReturnTo = returnTo || 'accounts';
         const mem = state.memForm;
         if (id) {
             const m = FinDB.members.list().find(x => x.id === id);
+            if (!m) return;
             mem.id = m.id; mem.name = m.name; mem.icon = m.icon || 'user'; mem.color = m.color || '#78d68c';
             mem.kind = m.kind || 'adult';
             mem.allowanceAmount = m.allowance_amount;
             mem.allowanceDay = m.allowance_day;
-            $('#account-form-title').textContent = 'Editar membro';
-            $('#btn-account-delete').hidden = false;
+            $('#member-form-title').textContent = 'Editar membro';
+            $('#btn-member-delete').hidden = false;
         } else {
             mem.id = null; mem.name = ''; mem.icon = 'user'; mem.color = '#78d68c';
             mem.kind = 'adult'; mem.allowanceAmount = null; mem.allowanceDay = null;
-            $('#account-form-title').textContent = 'Criar conta / membro';
-            $('#btn-account-delete').hidden = true;
+            $('#member-form-title').textContent = 'Novo membro';
+            $('#btn-member-delete').hidden = true;
         }
-        $('#account-name').value = mem.name;
-        $('#account-allowance-amount').value = mem.allowanceAmount != null ? mem.allowanceAmount : '';
-        $('#account-allowance-day').value = mem.allowanceDay != null ? mem.allowanceDay : '';
+        $('#member-name').value = mem.name;
+        $('#member-allowance-amount').value = mem.allowanceAmount != null ? mem.allowanceAmount : '';
+        $('#member-allowance-day').value = mem.allowanceDay != null ? mem.allowanceDay : '';
         syncKindChips();
-        const refreshMemberPickers = () => {
-            renderIconGrid('#account-icon-grid', mem.icon, (k) => { mem.icon = k; refreshMemberPickers(); }, mem.color);
-            renderColorRow('#account-color-row', mem.color, (c) => { mem.color = c; refreshMemberPickers(); });
+        const refresh = () => {
+            renderIconGrid('#member-icon-grid', mem.icon, (k) => { mem.icon = k; refresh(); }, mem.color);
+            renderColorRow('#member-color-row', mem.color, (c) => { mem.color = c; refresh(); });
         };
-        refreshMemberPickers();
-        showScreen('account-form');
+        refresh();
+        showScreen('member-form');
     }
 
     async function saveMemberForm() {
         const mem = state.memForm;
-        mem.name = ($('#account-name').value || '').trim();
+        mem.name = ($('#member-name').value || '').trim();
         if (!mem.name) { toast('Informe o nome.'); return; }
-        const allowAmt = $('#account-allowance-amount').value;
-        const allowDay = $('#account-allowance-day').value;
+        const allowAmt = $('#member-allowance-amount').value;
+        const allowDay = $('#member-allowance-day').value;
         const payload = {
             name: mem.name, icon: mem.icon, color: mem.color, kind: mem.kind,
             allowanceAmount: allowAmt === '' ? null : Number(allowAmt),
             allowanceDay: allowDay === '' ? null : Number(allowDay)
         };
         try {
+            let created = null;
             if (mem.id) await FinDB.members.update(mem.id, payload);
-            else await FinDB.members.create(payload);
-            toast('Salvo.');
-            showScreen('accounts');
-            renderAll();
+            else created = await FinDB.members.create(payload);
+            toast('Membro salvo.');
+            if (state.memberFormReturnTo === 'account-form') {
+                if (created && created.id) state.bankForm.memberId = created.id;
+                else if (mem.id) state.bankForm.memberId = mem.id;
+                syncAccountMemberSelect();
+                showScreen('account-form');
+            } else {
+                showScreen('accounts');
+                renderAll();
+            }
         } catch (e) { toast('Erro: ' + (e.message || e)); }
     }
 
     async function deleteMember() {
         const mem = state.memForm;
         if (!mem.id) return;
-        const ok = await confirmAction('Apagar membro', 'Tem certeza? Esta ação não pode ser desfeita.');
+        const ok = await confirmAction('Apagar membro', 'Tem certeza? Contas bancárias deste membro precisam ser removidas antes.');
         if (!ok) return;
-        try { await FinDB.members.remove(mem.id); toast('Apagado.'); showScreen('accounts'); renderAll(); }
-        catch (e) { toast(e.message || e); }
+        try {
+            await FinDB.members.remove(mem.id);
+            toast('Apagado.');
+            showScreen('accounts');
+            renderAll();
+        } catch (e) { toast(e.message || e); }
     }
 
     // ============== Cartões de crédito ==============
@@ -1889,7 +2012,7 @@
         const members = FinDB.members.list();
         const cf = state.cardForm;
         if (!members.length) {
-            list.innerHTML = `<div class="muted empty-hint">Cadastre membros em Menu → Contas / Família.</div>`;
+            list.innerHTML = `<div class="muted empty-hint">Cadastre membros em Contas / Família → Membros da família.</div>`;
             return;
         }
         for (const m of members) {
@@ -2150,32 +2273,104 @@
     function openTxAccountPicker() {
         const list = $('#tx-account-picker');
         list.innerHTML = '';
-        const members = FinDB.members.list();
-        if (!members.length) {
-            list.innerHTML = `<div class="muted" style="padding:12px">Cadastre membros em "Contas" antes.</div>`;
+        const isExpense = state.txForm.type === 'expense';
+        const title = $('#tx-source-sheet-title');
+        if (title) title.textContent = isExpense ? 'Selecionar conta ou cartão' : 'Selecionar conta bancária';
+
+        const preferredMember = state.accountFilterId !== 'total' ? state.accountFilterId : null;
+        const accounts = preferredMember
+            ? FinDB.accounts.forMember(preferredMember)
+            : FinDB.accounts.list();
+
+        const addSection = (label) => {
+            const h = document.createElement('div');
+            h.className = 'field-label section-title';
+            h.style.padding = '8px 4px 4px';
+            h.textContent = label;
+            list.appendChild(h);
+        };
+
+        addSection('Contas bancárias');
+        if (!accounts.length) {
+            const empty = document.createElement('div');
+            empty.className = 'muted';
+            empty.style.padding = '8px 12px';
+            empty.textContent = preferredMember
+                ? 'Nenhuma conta deste membro.'
+                : 'Cadastre contas em Contas / Família.';
+            list.appendChild(empty);
         }
-        for (const m of members) {
+        for (const a of accounts) {
             const row = document.createElement('div');
-            row.className = 'picker-row' + (state.txForm.payerId === m.id ? ' selected' : '');
+            const selected = state.txForm.accountId === a.id && !state.txForm.creditCardId;
+            row.className = 'picker-row' + (selected ? ' selected' : '');
+            const bal = FinDB.accounts.balance(a.id, {});
+            const owner = a.member_name || (FinDB.members.list().find(m => m.id === a.member_id) || {}).name || '';
             row.innerHTML = `
                 <span class="radio-dot"></span>
-                <span class="cat-icon sm" style="background:${m.color || '#78d68c'}">${iconHTML(m.icon || 'user', 18)}</span>
-                <div><div class="name">${escapeHTML(m.name)}</div></div>
-                <div></div>`;
+                <span class="cat-icon sm" style="background:${a.color || '#78d68c'}">${iconHTML(a.icon || 'bank', 18)}</span>
+                <div>
+                    <div class="name">${escapeHTML(a.name)}</div>
+                    <div class="meta">${escapeHTML(owner)}</div>
+                </div>
+                <div class="amount">${fmtBRL(bal)}</div>`;
             row.addEventListener('click', () => {
-                state.txForm.payerId = m.id;
-                if (state.txForm.creditCardId) {
-                    const allowed = FinDB.cards.forMember(m.id).some(c => c.id === state.txForm.creditCardId);
-                    if (!allowed) {
-                        state.txForm.creditCardId = null;
-                        state.txForm.installmentCount = 1;
-                    }
-                }
+                state.txForm.accountId = a.id;
+                state.txForm.payerId = a.member_id;
+                state.txForm.creditCardId = null;
+                state.txForm.installmentCount = 1;
                 closeSheet('sheet-tx-account');
                 renderTxForm();
             });
             list.appendChild(row);
         }
+
+        if (isExpense) {
+            addSection('Cartões de crédito');
+            let cards = FinDB.cards.list();
+            if (preferredMember) {
+                cards = cards.filter(c => FinDB.cards.memberIds(c.id).includes(preferredMember));
+            }
+            if (!cards.length) {
+                const empty = document.createElement('div');
+                empty.className = 'muted';
+                empty.style.padding = '8px 12px';
+                empty.textContent = preferredMember
+                    ? 'Nenhum cartão vinculado a este membro.'
+                    : 'Cadastre cartões em Menu → Cartões.';
+                list.appendChild(empty);
+            }
+            for (const c of cards) {
+                const row = document.createElement('div');
+                const selected = state.txForm.creditCardId === c.id;
+                row.className = 'picker-row' + (selected ? ' selected' : '');
+                const members = FinDB.cards.members(c.id);
+                const membersLabel = members.map(m => m.name).join(', ') || 'Sem titulares';
+                row.innerHTML = `
+                    <span class="radio-dot"></span>
+                    <span class="cat-icon sm" style="background:${c.color || '#3d5afe'}">${iconHTML(c.icon || 'card', 18)}</span>
+                    <div>
+                        <div class="name">${escapeHTML(c.name)}</div>
+                        <div class="meta">${escapeHTML(membersLabel)} · fecha ${c.closing_day} · vence ${c.due_day}</div>
+                    </div>
+                    <div></div>`;
+                row.addEventListener('click', () => {
+                    state.txForm.creditCardId = c.id;
+                    state.txForm.accountId = null;
+                    if (!state.txForm.installmentCount) state.txForm.installmentCount = 1;
+                    const ids = FinDB.cards.memberIds(c.id);
+                    if (preferredMember && ids.includes(preferredMember)) {
+                        state.txForm.payerId = preferredMember;
+                    } else if (ids.length) {
+                        state.txForm.payerId = ids[0];
+                    }
+                    closeSheet('sheet-tx-account');
+                    renderTxForm();
+                });
+                list.appendChild(row);
+            }
+        }
+
         openSheet('sheet-tx-account');
     }
 
@@ -2191,10 +2386,14 @@
         for (const t of trs) {
             const row = document.createElement('div');
             row.className = 'row-item transaction-row';
+            const fromLabel = t.from_member_name && t.from_name !== t.from_member_name
+                ? `${t.from_name} (${t.from_member_name})` : (t.from_name || '?');
+            const toLabel = t.to_member_name && t.to_name !== t.to_member_name
+                ? `${t.to_name} (${t.to_member_name})` : (t.to_name || '?');
             row.innerHTML = `
                 <span class="cat-icon" style="background:var(--muted-icon);color:var(--primary-2)">${iconHTML('chart', 20)}</span>
                 <div>
-                    <div class="name">${escapeHTML(t.from_name || '?')} → ${escapeHTML(t.to_name || '?')}</div>
+                    <div class="name">${escapeHTML(fromLabel)} → ${escapeHTML(toLabel)}</div>
                     <div class="meta">${parseISO(t.date).toLocaleDateString('pt-BR')}${t.comment ? ' · ' + escapeHTML(t.comment) : ''}</div>
                 </div>
                 <div class="amt">${fmtBRL(t.amount)}</div>`;
@@ -2207,13 +2406,17 @@
     }
 
     function openTransferSheet() {
-        const members = FinDB.members.list();
-        if (members.length < 2) { toast('Cadastre pelo menos 2 membros.'); return; }
+        const accounts = FinDB.accounts.list();
+        if (accounts.length < 2) { toast('Cadastre pelo menos 2 contas bancárias.'); return; }
         const fromSel = $('#transfer-from');
         const toSel = $('#transfer-to');
-        fromSel.innerHTML = members.map(m => `<option value="${m.id}">${escapeHTML(m.name)}</option>`).join('');
-        toSel.innerHTML = members.map(m => `<option value="${m.id}">${escapeHTML(m.name)}</option>`).join('');
-        toSel.value = members[1].id;
+        const opts = accounts.map(a => {
+            const label = a.member_name ? `${a.name} · ${a.member_name}` : a.name;
+            return `<option value="${a.id}">${escapeHTML(label)}</option>`;
+        }).join('');
+        fromSel.innerHTML = opts;
+        toSel.innerHTML = opts;
+        toSel.value = accounts[1].id;
         $('#transfer-amount').value = '';
         openSheet('sheet-transfer');
     }
@@ -2221,10 +2424,10 @@
         const from = $('#transfer-from').value;
         const to = $('#transfer-to').value;
         const amount = parseFloat($('#transfer-amount').value || '0');
-        if (!from || !to || from === to) { toast('Selecione duas pessoas distintas.'); return; }
+        if (!from || !to || from === to) { toast('Selecione duas contas distintas.'); return; }
         if (!amount || amount <= 0) { toast('Valor inválido.'); return; }
         try {
-            await FinDB.transfers.create({ fromId: from, toId: to, amount, date: isoDate(new Date()) });
+            await FinDB.transfers.create({ fromAccountId: from, toAccountId: to, amount, date: isoDate(new Date()) });
             toast('Transferência criada.');
             closeSheet('sheet-transfer');
             renderAccounts();
@@ -2421,7 +2624,15 @@
         // back button
         $$('[data-back]').forEach(b => b.addEventListener('click', () => {
             const cur = state.currentScreen;
-            if (['tx-form','category-form','account-form','card-form'].includes(cur)) {
+            if (cur === 'member-form') {
+                if (state.memberFormReturnTo === 'account-form') {
+                    syncAccountMemberSelect();
+                    showScreen('account-form');
+                } else {
+                    showScreen('accounts');
+                    renderAccounts();
+                }
+            } else if (['tx-form','category-form','account-form','card-form'].includes(cur)) {
                 const prev = prevScreenForForm(cur);
                 showScreen(prev);
                 if (prev === 'cards') renderCards();
@@ -2519,7 +2730,6 @@
             updateInstallmentsPreview();
         });
         $('#tx-account-select').addEventListener('click', openTxAccountPicker);
-        $('#tx-card-select').addEventListener('click', openTxCardPicker);
         $('#tx-installments').addEventListener('input', updateInstallmentsPreview);
         $('#tx-amount').addEventListener('blur', updateInstallmentsPreview);
         $('#btn-edit-split').addEventListener('click', openSplitSheet);
@@ -2580,12 +2790,26 @@
             showScreen('home'); renderAll();
         });
 
-        // ===== ACCOUNTS =====
-        $('#btn-add-account').addEventListener('click', () => openMemberForm(null));
+        // ===== ACCOUNTS (bancárias) + MEMBROS =====
+        $('#btn-add-account').addEventListener('click', () => openBankAccountForm(null));
         $('#btn-history-list').addEventListener('click', () => { showScreen('transfers'); renderTransfers(); });
         $('#btn-new-transfer').addEventListener('click', openTransferSheet);
-        $('#btn-account-save').addEventListener('click', saveMemberForm);
-        $$('#account-kind-row .kind-chip').forEach(b => b.addEventListener('click', () => {
+        $('#btn-account-save').addEventListener('click', saveBankAccountForm);
+        $('#btn-account-delete').addEventListener('click', deleteBankAccount);
+        $('#account-member-select').addEventListener('click', openAccountMemberPicker);
+        $('#btn-account-new-member').addEventListener('click', () => {
+            closeSheet('sheet-account-member');
+            openMemberForm(null, 'account-form');
+        });
+        const btnManageMembers = $('#btn-manage-members');
+        if (btnManageMembers) btnManageMembers.addEventListener('click', openMembersSheet);
+        $('#btn-sheet-new-member').addEventListener('click', () => {
+            closeSheet('sheet-members');
+            openMemberForm(null, 'accounts');
+        });
+        $('#btn-member-save').addEventListener('click', saveMemberForm);
+        $('#btn-member-delete').addEventListener('click', deleteMember);
+        $$('#member-kind-row .kind-chip').forEach(b => b.addEventListener('click', () => {
             state.memForm.kind = b.dataset.kind;
             syncKindChips();
         }));
@@ -2611,7 +2835,6 @@
         if (btnGoalSave) btnGoalSave.addEventListener('click', saveGoalCreate);
         const btnGoalContrib = $('#btn-goal-contrib-save');
         if (btnGoalContrib) btnGoalContrib.addEventListener('click', saveGoalContribute);
-        $('#btn-account-delete').addEventListener('click', deleteMember);
         $('#btn-transfer-save').addEventListener('click', saveTransfer);
 
         // ===== CARDS =====

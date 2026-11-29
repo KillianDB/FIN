@@ -76,6 +76,17 @@
             updated_at        INTEGER NOT NULL,
             deleted_at        INTEGER
         );
+        CREATE TABLE IF NOT EXISTS bank_accounts (
+            id          TEXT PRIMARY KEY,
+            family_id   TEXT NOT NULL,
+            member_id   TEXT NOT NULL,
+            name        TEXT NOT NULL,
+            icon        TEXT,
+            color       TEXT,
+            created_at  INTEGER NOT NULL,
+            updated_at  INTEGER NOT NULL,
+            deleted_at  INTEGER
+        );
         CREATE TABLE IF NOT EXISTS categories (
             id         TEXT PRIMARY KEY,
             family_id  TEXT NOT NULL,
@@ -95,6 +106,7 @@
             type                 TEXT NOT NULL CHECK(type IN ('expense','income')),
             amount               REAL NOT NULL,
             payer_id             TEXT NOT NULL,
+            account_id           TEXT,
             category_id          TEXT,
             date                 TEXT NOT NULL,
             comment              TEXT,
@@ -157,16 +169,18 @@
             UNIQUE (transaction_id, tag_id)
         );
         CREATE TABLE IF NOT EXISTS transfers (
-            id              TEXT PRIMARY KEY,
-            family_id       TEXT NOT NULL,
-            from_member_id  TEXT NOT NULL,
-            to_member_id    TEXT NOT NULL,
-            amount          REAL NOT NULL,
-            date            TEXT NOT NULL,
-            comment         TEXT,
-            created_at      INTEGER NOT NULL,
-            updated_at      INTEGER NOT NULL,
-            deleted_at      INTEGER
+            id               TEXT PRIMARY KEY,
+            family_id        TEXT NOT NULL,
+            from_member_id   TEXT NOT NULL,
+            to_member_id     TEXT NOT NULL,
+            from_account_id  TEXT,
+            to_account_id    TEXT,
+            amount           REAL NOT NULL,
+            date             TEXT NOT NULL,
+            comment          TEXT,
+            created_at       INTEGER NOT NULL,
+            updated_at       INTEGER NOT NULL,
+            deleted_at       INTEGER
         );
         CREATE TABLE IF NOT EXISTS family_settings (
             id                TEXT PRIMARY KEY,
@@ -326,6 +340,8 @@
         CREATE INDEX IF NOT EXISTS idx_card_mem_updated ON credit_card_members(updated_at);
         CREATE INDEX IF NOT EXISTS idx_card_mem_card ON credit_card_members(credit_card_id);
         CREATE INDEX IF NOT EXISTS idx_card_mem_member ON credit_card_members(member_id);
+        CREATE INDEX IF NOT EXISTS idx_bank_acc_updated ON bank_accounts(updated_at);
+        CREATE INDEX IF NOT EXISTS idx_bank_acc_member ON bank_accounts(member_id);
     `;
 
     // Tabelas e colunas usadas no sync (precisam casar com api/_lib/schema.mjs SYNC_TABLES)
@@ -334,9 +350,12 @@
             'id','family_id','name','icon','color','kind','login_enabled','allowance_amount','allowance_day',
             'created_at','updated_at','deleted_at'
         ],
+        bank_accounts: [
+            'id','family_id','member_id','name','icon','color','created_at','updated_at','deleted_at'
+        ],
         categories: ['id','family_id','name','type','icon','color','budget','sort_order','created_at','updated_at','deleted_at'],
         transactions: [
-            'id','family_id','type','amount','payer_id','category_id','date','comment',
+            'id','family_id','type','amount','payer_id','account_id','category_id','date','comment',
             'credit_card_id','installment_group_id','installment_number','installment_count','purchase_date',
             'created_by_user_id',
             'created_at','updated_at','deleted_at'
@@ -344,7 +363,10 @@
         transaction_splits: ['id','family_id','transaction_id','member_id','share','percent','updated_at','deleted_at'],
         tags: ['id','family_id','name','updated_at','deleted_at'],
         transaction_tags: ['id','family_id','transaction_id','tag_id','updated_at','deleted_at'],
-        transfers: ['id','family_id','from_member_id','to_member_id','amount','date','comment','created_at','updated_at','deleted_at'],
+        transfers: [
+            'id','family_id','from_member_id','to_member_id','from_account_id','to_account_id',
+            'amount','date','comment','created_at','updated_at','deleted_at'
+        ],
         credit_cards: ['id','family_id','name','due_day','closing_day','color','icon','created_at','updated_at','deleted_at'],
         credit_card_members: ['id','family_id','credit_card_id','member_id','updated_at','deleted_at'],
         family_settings: ['id','family_id','gamification_mode','mascot_stage','updated_at','deleted_at'],
@@ -390,7 +412,12 @@
             ['installment_number', 'INTEGER'],
             ['installment_count', 'INTEGER'],
             ['purchase_date', 'TEXT'],
-            ['created_by_user_id', 'TEXT']
+            ['created_by_user_id', 'TEXT'],
+            ['account_id', 'TEXT']
+        ],
+        transfers: [
+            ['from_account_id', 'TEXT'],
+            ['to_account_id', 'TEXT']
         ],
         members: [
             ['kind', "TEXT NOT NULL DEFAULT 'adult'"],
@@ -535,8 +562,10 @@
         ensureSchemaColumns();
         ensurePostIndexes();
         backfillMemberKinds();
+        const bankBackfilled = backfillBankAccounts();
         await setCurrentFamilyId(serverId);
         await upsertFamily({ id: serverId, name: (opts && opts.name) || 'Familia', role: opts && opts.role });
+        if (bankBackfilled) await persist();
         return { seedDefaults: _seedDefaults };
     }
 
@@ -569,6 +598,80 @@
         if (!_db) return;
         run(`CREATE INDEX IF NOT EXISTS idx_tx_card ON transactions(credit_card_id)`);
         run(`CREATE INDEX IF NOT EXISTS idx_tx_inst_grp ON transactions(installment_group_id)`);
+        run(`CREATE INDEX IF NOT EXISTS idx_tx_account ON transactions(account_id)`);
+        run(`CREATE INDEX IF NOT EXISTS idx_tr_from_account ON transfers(from_account_id)`);
+        run(`CREATE INDEX IF NOT EXISTS idx_tr_to_account ON transfers(to_account_id)`);
+        run(`CREATE INDEX IF NOT EXISTS idx_bank_acc_updated ON bank_accounts(updated_at)`);
+        run(`CREATE INDEX IF NOT EXISTS idx_bank_acc_member ON bank_accounts(member_id)`);
+    }
+
+    /**
+     * Contas bancarias: para cada membro sem conta, cria uma padrao e
+     * vincula transacoes/transferencias antigas (sem account_id).
+     */
+    function backfillBankAccounts() {
+        if (!_db) return false;
+        const tables = rows(`SELECT name FROM sqlite_master WHERE type='table' AND name='bank_accounts'`);
+        if (!tables.length) return false;
+        const txCols = rows(`PRAGMA table_info(transactions)`).map(c => c.name);
+        const trCols = rows(`PRAGMA table_info(transfers)`).map(c => c.name);
+        if (!txCols.includes('account_id')) return false;
+
+        let changed = false;
+        const members = rows(`SELECT * FROM members WHERE deleted_at IS NULL`);
+        const ts = nowMs();
+        const defaultByMember = {};
+        for (const m of members) {
+            let acc = one(
+                `SELECT * FROM bank_accounts WHERE deleted_at IS NULL AND member_id=? ORDER BY created_at ASC LIMIT 1`,
+                [m.id]
+            );
+            if (!acc) {
+                const id = uid();
+                run(
+                    `INSERT INTO bank_accounts(id,family_id,member_id,name,icon,color,created_at,updated_at)
+                     VALUES (?,?,?,?,?,?,?,?)`,
+                    [id, m.family_id, m.id, 'Conta corrente', 'bank', m.color || '#78d68c', ts, ts]
+                );
+                acc = one(`SELECT * FROM bank_accounts WHERE id=?`, [id]);
+                changed = true;
+            }
+            defaultByMember[m.id] = acc.id;
+        }
+
+        for (const [memberId, accountId] of Object.entries(defaultByMember)) {
+            const pending = one(
+                `SELECT 1 AS x FROM transactions
+                  WHERE deleted_at IS NULL AND payer_id=? AND (account_id IS NULL OR account_id='') LIMIT 1`,
+                [memberId]
+            );
+            if (!pending) continue;
+            run(
+                `UPDATE transactions SET account_id=?, updated_at=?
+                  WHERE deleted_at IS NULL AND payer_id=? AND (account_id IS NULL OR account_id='')`,
+                [accountId, ts, memberId]
+            );
+            changed = true;
+        }
+
+        if (trCols.includes('from_account_id') && trCols.includes('to_account_id')) {
+            const transfers = rows(
+                `SELECT id, from_member_id, to_member_id FROM transfers
+                  WHERE deleted_at IS NULL
+                    AND (from_account_id IS NULL OR from_account_id='' OR to_account_id IS NULL OR to_account_id='')`
+            );
+            for (const tr of transfers) {
+                const fromAcc = defaultByMember[tr.from_member_id] || null;
+                const toAcc = defaultByMember[tr.to_member_id] || null;
+                if (!fromAcc || !toAcc) continue;
+                run(
+                    `UPDATE transfers SET from_account_id=?, to_account_id=?, updated_at=? WHERE id=?`,
+                    [fromAcc, toAcc, ts, tr.id]
+                );
+                changed = true;
+            }
+        }
+        return changed;
     }
 
     /** Aplica categorias padrao se a familia for nova e o pull nao trouxe nada. */
@@ -648,16 +751,23 @@
     async function memberCreate({ name, icon, color, kind, loginEnabled, allowanceAmount, allowanceDay }) {
         const id = uid(); const ts = nowMs();
         const k = normalizeMemberKind(kind);
+        const memberColor = color || '#78d68c';
         run(
             `INSERT INTO members(id,family_id,name,icon,color,kind,login_enabled,allowance_amount,allowance_day,created_at,updated_at)
              VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
             [
-                id, fid(), name, icon || 'user', color || '#78d68c', k,
+                id, fid(), name, icon || 'user', memberColor, k,
                 loginEnabled === 0 || loginEnabled === false ? 0 : 1,
                 allowanceAmount != null && allowanceAmount !== '' ? Number(allowanceAmount) : null,
                 allowanceDay != null && allowanceDay !== '' ? Number(allowanceDay) : null,
                 ts, ts
             ]
+        );
+        // Conta bancaria padrao do titular (pode renomear depois em Contas)
+        run(
+            `INSERT INTO bank_accounts(id,family_id,member_id,name,icon,color,created_at,updated_at)
+             VALUES (?,?,?,?,?,?,?,?)`,
+            [uid(), fid(), id, 'Conta corrente', 'bank', memberColor, ts, ts]
         );
         await ensureMemberStats(id);
         await persist();
@@ -688,8 +798,9 @@
     async function memberDelete(id) {
         const has = one(`SELECT 1 AS x FROM transactions   WHERE deleted_at IS NULL AND payer_id=? LIMIT 1`, [id])
                  || one(`SELECT 1 AS x FROM transaction_splits WHERE deleted_at IS NULL AND member_id=? LIMIT 1`, [id])
-                 || one(`SELECT 1 AS x FROM transfers      WHERE deleted_at IS NULL AND (from_member_id=? OR to_member_id=?) LIMIT 1`, [id, id]);
-        if (has) throw new Error('Existem transacoes vinculadas a este membro. Apague-as antes.');
+                 || one(`SELECT 1 AS x FROM transfers      WHERE deleted_at IS NULL AND (from_member_id=? OR to_member_id=?) LIMIT 1`, [id, id])
+                 || one(`SELECT 1 AS x FROM bank_accounts  WHERE deleted_at IS NULL AND member_id=? LIMIT 1`, [id]);
+        if (has) throw new Error('Existem contas ou transacoes vinculadas a este membro. Apague-as antes.');
         const sole = one(
             `SELECT ccm.credit_card_id AS id
                FROM credit_card_members ccm
@@ -708,6 +819,103 @@
         run(`UPDATE credit_card_members SET deleted_at=?, updated_at=? WHERE member_id=? AND deleted_at IS NULL`, [ts, ts, id]);
         run(`UPDATE members SET deleted_at=?, updated_at=? WHERE id=?`, [ts, ts, id]);
         await persist();
+    }
+
+    // ---- Bank accounts (contas bancarias vinculadas a membros) ----
+    function accountsList() {
+        return rows(
+            `SELECT a.*, m.name AS member_name, m.color AS member_color, m.icon AS member_icon
+               FROM bank_accounts a
+          LEFT JOIN members m ON m.id = a.member_id AND m.deleted_at IS NULL
+              WHERE a.deleted_at IS NULL
+           ORDER BY m.name ASC, a.created_at ASC`
+        );
+    }
+    function accountGet(id) {
+        return one(
+            `SELECT a.*, m.name AS member_name
+               FROM bank_accounts a
+          LEFT JOIN members m ON m.id = a.member_id AND m.deleted_at IS NULL
+              WHERE a.id=?`,
+            [id]
+        );
+    }
+    function accountsForMember(memberId) {
+        return rows(
+            `SELECT * FROM bank_accounts WHERE deleted_at IS NULL AND member_id=? ORDER BY created_at ASC`,
+            [memberId]
+        );
+    }
+    async function accountCreate({ name, memberId, icon, color }) {
+        if (!memberId) throw new Error('Selecione o titular (membro da familia).');
+        const mem = one(`SELECT id FROM members WHERE id=? AND deleted_at IS NULL`, [memberId]);
+        if (!mem) throw new Error('Membro nao encontrado.');
+        const n = (name || '').trim();
+        if (!n) throw new Error('Informe o nome da conta.');
+        const id = uid(); const ts = nowMs();
+        run(
+            `INSERT INTO bank_accounts(id,family_id,member_id,name,icon,color,created_at,updated_at)
+             VALUES (?,?,?,?,?,?,?,?)`,
+            [id, fid(), memberId, n, icon || 'bank', color || '#78d68c', ts, ts]
+        );
+        await persist();
+        return accountGet(id);
+    }
+    async function accountUpdate(id, { name, memberId, icon, color }) {
+        const cur = accountGet(id);
+        if (!cur || cur.deleted_at) throw new Error('Conta nao encontrada.');
+        const mid = memberId || cur.member_id;
+        const mem = one(`SELECT id FROM members WHERE id=? AND deleted_at IS NULL`, [mid]);
+        if (!mem) throw new Error('Membro nao encontrado.');
+        const n = (name != null ? name : cur.name || '').trim();
+        if (!n) throw new Error('Informe o nome da conta.');
+        run(
+            `UPDATE bank_accounts SET name=?, member_id=?, icon=?, color=?, updated_at=? WHERE id=?`,
+            [n, mid, icon || cur.icon || 'bank', color || cur.color || '#78d68c', nowMs(), id]
+        );
+        await persist();
+        return accountGet(id);
+    }
+    async function accountDelete(id) {
+        const hasTx = one(
+            `SELECT 1 AS x FROM transactions WHERE deleted_at IS NULL AND account_id=? LIMIT 1`,
+            [id]
+        );
+        const hasTr = one(
+            `SELECT 1 AS x FROM transfers
+              WHERE deleted_at IS NULL AND (from_account_id=? OR to_account_id=?) LIMIT 1`,
+            [id, id]
+        );
+        if (hasTx || hasTr) throw new Error('Existem lancamentos vinculados a esta conta. Apague-os antes.');
+        const ts = nowMs();
+        run(`UPDATE bank_accounts SET deleted_at=?, updated_at=? WHERE id=?`, [ts, ts, id]);
+        await persist();
+    }
+    function accountBalance(accountId, filters) {
+        const f = filters || {};
+        const txWhere = ['t.deleted_at IS NULL', 't.account_id=?'];
+        const trWhere = ['deleted_at IS NULL'];
+        const params = [accountId];
+        if (f.from) { txWhere.push('t.date >= ?'); trWhere.push('date >= ?'); params.push(f.from); }
+        if (f.to)   { txWhere.push('t.date <= ?'); trWhere.push('date <= ?'); params.push(f.to); }
+        const income = one(
+            `SELECT COALESCE(SUM(t.amount),0) AS v FROM transactions t WHERE t.type='income' AND ${txWhere.join(' AND ')}`,
+            params
+        );
+        const expense = one(
+            `SELECT COALESCE(SUM(t.amount),0) AS v FROM transactions t WHERE t.type='expense' AND ${txWhere.join(' AND ')}`,
+            params
+        );
+        const trParams = [accountId, ...params.slice(1)];
+        const tOut = one(
+            `SELECT COALESCE(SUM(amount),0) AS v FROM transfers WHERE from_account_id=? AND ${trWhere.join(' AND ')}`,
+            trParams
+        );
+        const tIn = one(
+            `SELECT COALESCE(SUM(amount),0) AS v FROM transfers WHERE to_account_id=? AND ${trWhere.join(' AND ')}`,
+            trParams
+        );
+        return ((income && income.v) || 0) - ((expense && expense.v) || 0) + ((tIn && tIn.v) || 0) - ((tOut && tOut.v) || 0);
     }
 
     // ---- Categories ----
@@ -739,6 +947,33 @@
     }
 
     // ---- Transactions ----
+    /** Filtro por dono: titular da conta bancaria OU membro vinculado ao cartao. */
+    function memberOwnershipSQL(alias) {
+        const t = alias || 't';
+        return `(
+            EXISTS (
+                SELECT 1 FROM bank_accounts a
+                 WHERE a.deleted_at IS NULL AND a.id = ${t}.account_id AND a.member_id = ?
+            )
+            OR EXISTS (
+                SELECT 1 FROM credit_card_members ccm
+                 WHERE ccm.deleted_at IS NULL
+                   AND ccm.credit_card_id = ${t}.credit_card_id
+                   AND ccm.member_id = ?
+            )
+            OR (
+                ${t}.account_id IS NULL AND ${t}.credit_card_id IS NULL
+                AND (
+                    ${t}.payer_id = ?
+                    OR EXISTS (
+                        SELECT 1 FROM transaction_splits s
+                         WHERE s.deleted_at IS NULL AND s.transaction_id = ${t}.id AND s.member_id = ?
+                    )
+                )
+            )
+        )`;
+    }
+
     function txGet(id) {
         const tx = one(`SELECT * FROM transactions WHERE id=? AND deleted_at IS NULL`, [id]);
         if (!tx) return null;
@@ -760,8 +995,8 @@
         if (f.to)          { where.push('t.date <= ?');       params.push(f.to); }
         if (f.categoryId)  { where.push('t.category_id = ?'); params.push(f.categoryId); }
         if (f.memberId) {
-            where.push(`(t.payer_id = ? OR EXISTS(SELECT 1 FROM transaction_splits s WHERE s.deleted_at IS NULL AND s.transaction_id=t.id AND s.member_id=?))`);
-            params.push(f.memberId, f.memberId);
+            where.push(memberOwnershipSQL('t'));
+            params.push(f.memberId, f.memberId, f.memberId, f.memberId);
         }
         return rows(
             `SELECT t.* FROM transactions t WHERE ${where.join(' AND ')} ORDER BY t.date DESC, t.created_at DESC`,
@@ -777,23 +1012,8 @@
         if (f.from)        { where.push('t.date >= ?');       params.push(f.from); }
         if (f.to)          { where.push('t.date <= ?');       params.push(f.to); }
         if (f.memberId) {
-            const sql =
-                `SELECT c.id AS category_id, c.name, c.icon, c.color,
-                        SUM(
-                            CASE
-                                WHEN EXISTS (SELECT 1 FROM transaction_splits s WHERE s.deleted_at IS NULL AND s.transaction_id=t.id)
-                                THEN COALESCE((SELECT SUM(s.share) FROM transaction_splits s
-                                               WHERE s.deleted_at IS NULL AND s.transaction_id=t.id AND s.member_id=?), 0)
-                                ELSE CASE WHEN t.payer_id=? THEN t.amount ELSE 0 END
-                            END
-                        ) AS total
-                   FROM transactions t
-              INNER JOIN categories c ON c.id = t.category_id AND c.deleted_at IS NULL
-                  WHERE ${where.join(' AND ')}
-               GROUP BY c.id
-                 HAVING total > 0
-               ORDER BY total DESC`;
-            return rows(sql, [f.memberId, f.memberId, ...params]);
+            where.push(memberOwnershipSQL('t'));
+            params.push(f.memberId, f.memberId, f.memberId, f.memberId);
         }
         return rows(
             `SELECT c.id AS category_id, c.name, c.icon, c.color, SUM(t.amount) AS total
@@ -815,75 +1035,68 @@
         if (f.from)        { where.push('t.date >= ?');       params.push(f.from); }
         if (f.to)          { where.push('t.date <= ?');       params.push(f.to); }
         if (f.memberId) {
-            const sql =
-                `SELECT
-                   SUM(
-                     CASE
-                       WHEN EXISTS (SELECT 1 FROM transaction_splits s WHERE s.deleted_at IS NULL AND s.transaction_id=t.id)
-                       THEN COALESCE((SELECT SUM(s.share) FROM transaction_splits s
-                                       WHERE s.deleted_at IS NULL AND s.transaction_id=t.id AND s.member_id=?), 0)
-                       ELSE CASE WHEN t.payer_id=? THEN t.amount ELSE 0 END
-                     END
-                   ) AS total
-                 FROM transactions t WHERE ${where.join(' AND ')}`;
-            const r = one(sql, [f.memberId, f.memberId, ...params]);
-            return Number(r && r.total) || 0;
+            where.push(memberOwnershipSQL('t'));
+            params.push(f.memberId, f.memberId, f.memberId, f.memberId);
         }
         const r = one(`SELECT SUM(t.amount) AS total FROM transactions t WHERE ${where.join(' AND ')}`, params);
         return Number(r && r.total) || 0;
     }
 
+    /** Saldo do membro = soma das contas bancarias dele (+ transferencias entre contas). */
     function memberBalance(memberId, filters) {
-        const f = filters || {};
-        const txWhere = ['t.deleted_at IS NULL'];
-        const trWhere = ['deleted_at IS NULL'];
-        const params = [];
-        if (f.from) { txWhere.push('t.date >= ?'); trWhere.push('date >= ?'); params.push(f.from); }
-        if (f.to)   { txWhere.push('t.date <= ?'); trWhere.push('date <= ?'); params.push(f.to); }
-
-        const incomeSQL = `
-            SELECT COALESCE(SUM(
-                CASE
-                  WHEN EXISTS(SELECT 1 FROM transaction_splits s WHERE s.deleted_at IS NULL AND s.transaction_id=t.id)
-                  THEN COALESCE((SELECT SUM(s.share) FROM transaction_splits s WHERE s.deleted_at IS NULL AND s.transaction_id=t.id AND s.member_id=?), 0)
-                  ELSE CASE WHEN t.payer_id=? THEN t.amount ELSE 0 END
-                END
-            ),0) AS v
-            FROM transactions t WHERE t.type='income' AND ${txWhere.join(' AND ')}`;
-        const expenseSQL = `
-            SELECT COALESCE(SUM(
-                CASE
-                  WHEN EXISTS(SELECT 1 FROM transaction_splits s WHERE s.deleted_at IS NULL AND s.transaction_id=t.id)
-                  THEN COALESCE((SELECT SUM(s.share) FROM transaction_splits s WHERE s.deleted_at IS NULL AND s.transaction_id=t.id AND s.member_id=?), 0)
-                  ELSE CASE WHEN t.payer_id=? THEN t.amount ELSE 0 END
-                END
-            ),0) AS v
-            FROM transactions t WHERE t.type='expense' AND ${txWhere.join(' AND ')}`;
-        const trWhereSQL = trWhere.join(' AND ');
-        const transferOutSQL = `SELECT COALESCE(SUM(amount),0) AS v FROM transfers WHERE from_member_id=? AND ${trWhereSQL}`;
-        const transferInSQL  = `SELECT COALESCE(SUM(amount),0) AS v FROM transfers WHERE to_member_id=?   AND ${trWhereSQL}`;
-
-        const inc = one(incomeSQL,  [memberId, memberId, ...params]);
-        const exp = one(expenseSQL, [memberId, memberId, ...params]);
-        const tOut = one(transferOutSQL, [memberId, ...params]);
-        const tIn  = one(transferInSQL,  [memberId, ...params]);
-        return ((inc && inc.v) || 0) - ((exp && exp.v) || 0) + ((tIn && tIn.v) || 0) - ((tOut && tOut.v) || 0);
+        const accounts = accountsForMember(memberId);
+        return accounts.reduce((s, a) => s + accountBalance(a.id, filters), 0);
     }
 
-    async function txCreate({ type, amount, payerId, categoryId, date, comment, splits, tags,
+    /**
+     * Resolve fonte do lancamento: conta bancaria XOR cartao de credito.
+     * Retorna { accountId, creditCardId, payerId }.
+     */
+    function resolveTxSource({ accountId, creditCardId, payerId, type }) {
+        const hasCard = !!creditCardId;
+        const hasAccount = !!accountId;
+        if (hasCard && hasAccount) {
+            // Cartao prevalece: despesa no cartao nao debita conta bancaria agora
+            // (a fatura e outro fluxo). Mantem so o cartao.
+        }
+        if (hasCard) {
+            if (type === 'income') throw new Error('Receita deve ir para uma conta bancaria.');
+            const card = one(`SELECT id FROM credit_cards WHERE id=? AND deleted_at IS NULL`, [creditCardId]);
+            if (!card) throw new Error('Cartao nao encontrado.');
+            const linked = rows(
+                `SELECT member_id FROM credit_card_members
+                  WHERE deleted_at IS NULL AND credit_card_id=?`,
+                [creditCardId]
+            ).map(r => r.member_id);
+            if (!linked.length) throw new Error('Cartao sem membros vinculados.');
+            let resolvedPayer = payerId;
+            if (!resolvedPayer || !linked.includes(resolvedPayer)) {
+                resolvedPayer = linked.length === 1 ? linked[0] : linked[0];
+            }
+            return { accountId: null, creditCardId, payerId: resolvedPayer };
+        }
+        if (hasAccount) {
+            const acc = one(`SELECT id, member_id FROM bank_accounts WHERE id=? AND deleted_at IS NULL`, [accountId]);
+            if (!acc) throw new Error('Conta bancaria nao encontrada.');
+            return { accountId: acc.id, creditCardId: null, payerId: payerId || acc.member_id };
+        }
+        throw new Error('Selecione uma conta bancaria ou um cartao de credito.');
+    }
+
+    async function txCreate({ type, amount, payerId, accountId, categoryId, date, comment, splits, tags,
                               creditCardId, installmentGroupId, installmentNumber, installmentCount, purchaseDate,
                               createdByUserId, skipGamification }) {
-        if (!payerId) throw new Error('Selecione quem pagou / recebeu (obrigatorio).');
+        const src = resolveTxSource({ accountId, creditCardId, payerId, type });
         const id = uid(); const ts = nowMs();
         run(
             `INSERT INTO transactions(
-                id,family_id,type,amount,payer_id,category_id,date,comment,
+                id,family_id,type,amount,payer_id,account_id,category_id,date,comment,
                 credit_card_id,installment_group_id,installment_number,installment_count,purchase_date,
                 created_by_user_id, created_at,updated_at
-             ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+             ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
             [
-                id, fid(), type, Number(amount), payerId, categoryId || null, date, comment || null,
-                creditCardId || null, installmentGroupId || null,
+                id, fid(), type, Number(amount), src.payerId, src.accountId, categoryId || null, date, comment || null,
+                src.creditCardId, installmentGroupId || null,
                 installmentNumber != null ? Number(installmentNumber) : null,
                 installmentCount != null ? Number(installmentCount) : null,
                 purchaseDate || null,
@@ -903,7 +1116,7 @@
         let game = null;
         if (!skipGamification) {
             game = await onTransactionCreated({
-                txId: id, payerId, date, comment, createdByUserId
+                txId: id, payerId: src.payerId, date, comment, createdByUserId
             });
         }
         await persist();
@@ -912,17 +1125,31 @@
         return out;
     }
 
-    async function txUpdate(id, { type, amount, payerId, categoryId, date, comment, splits, tags,
+    async function txUpdate(id, { type, amount, payerId, accountId, categoryId, date, comment, splits, tags,
                                   creditCardId, installmentGroupId, installmentNumber, installmentCount, purchaseDate }) {
         const ts = nowMs();
         const cur = one(`SELECT * FROM transactions WHERE id=?`, [id]);
+        const nextType = type || (cur && cur.type);
+        const nextCard = creditCardId !== undefined ? creditCardId : (cur && cur.credit_card_id);
+        const nextAccount = accountId !== undefined ? accountId : (cur && cur.account_id);
+        // Se um dos lados foi setado explicitamente, limpa o outro no payload efetivo
+        let effectiveAccount = nextAccount;
+        let effectiveCard = nextCard;
+        if (accountId !== undefined && accountId) { effectiveCard = null; }
+        if (creditCardId !== undefined && creditCardId) { effectiveAccount = null; }
+        const src = resolveTxSource({
+            accountId: effectiveAccount,
+            creditCardId: effectiveCard,
+            payerId: payerId || (cur && cur.payer_id),
+            type: nextType
+        });
         run(
-            `UPDATE transactions SET type=?, amount=?, payer_id=?, category_id=?, date=?, comment=?,
+            `UPDATE transactions SET type=?, amount=?, payer_id=?, account_id=?, category_id=?, date=?, comment=?,
                 credit_card_id=?, installment_group_id=?, installment_number=?, installment_count=?, purchase_date=?,
                 updated_at=? WHERE id=?`,
             [
-                type, Number(amount), payerId, categoryId || null, date, comment || null,
-                creditCardId !== undefined ? (creditCardId || null) : (cur && cur.credit_card_id),
+                type, Number(amount), src.payerId, src.accountId, categoryId || null, date, comment || null,
+                src.creditCardId,
                 installmentGroupId !== undefined ? (installmentGroupId || null) : (cur && cur.installment_group_id),
                 installmentNumber !== undefined ? (installmentNumber != null ? Number(installmentNumber) : null) : (cur && cur.installment_number),
                 installmentCount !== undefined ? (installmentCount != null ? Number(installmentCount) : null) : (cur && cur.installment_count),
@@ -1138,11 +1365,11 @@
      * amount = valor TOTAL da compra. purchaseDate = dia da compra.
      */
     async function txCreateInstallments({
-        amount, payerId, categoryId, purchaseDate, comment, splits, tags,
+        amount, payerId, accountId, categoryId, purchaseDate, comment, splits, tags,
         creditCardId, installmentCount, createdByUserId
     }) {
-        if (!payerId) throw new Error('Selecione quem pagou (obrigatorio).');
         if (!creditCardId) throw new Error('Selecione o cartao.');
+        const src = resolveTxSource({ accountId: null, creditCardId, payerId, type: 'expense' });
         const card = cardGet(creditCardId);
         if (!card) throw new Error('Cartao nao encontrado.');
         const count = Math.max(1, Math.min(48, Math.floor(Number(installmentCount) || 1)));
@@ -1162,13 +1389,13 @@
             const amt = amounts[i];
             run(
                 `INSERT INTO transactions(
-                    id,family_id,type,amount,payer_id,category_id,date,comment,
+                    id,family_id,type,amount,payer_id,account_id,category_id,date,comment,
                     credit_card_id,installment_group_id,installment_number,installment_count,purchase_date,
                     created_by_user_id, created_at,updated_at
-                 ) VALUES (?,?, 'expense', ?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                 ) VALUES (?,?, 'expense', ?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
                 [
-                    id, familyId, amt, payerId, categoryId || null, dates[i], comment || null,
-                    creditCardId, groupId, i + 1, count, purchaseDate,
+                    id, familyId, amt, src.payerId, null, categoryId || null, dates[i], comment || null,
+                    src.creditCardId, groupId, i + 1, count, purchaseDate,
                     createdByUserId || null,
                     ts, ts
                 ]
@@ -1205,7 +1432,7 @@
         let game = null;
         if (created.length) {
             game = await onTransactionCreated({
-                txId: created[0], payerId, date: purchaseDate, comment, createdByUserId
+                txId: created[0], payerId: src.payerId, date: purchaseDate, comment, createdByUserId
             });
         }
         await persist();
@@ -1253,23 +1480,37 @@
         return rows(`SELECT * FROM tags WHERE deleted_at IS NULL ORDER BY name ASC`);
     }
 
-    // ---- Transfers ----
+    // ---- Transfers (entre contas bancarias) ----
     function transfersList() {
         return rows(
-            `SELECT tr.*, mf.name AS from_name, mt.name AS to_name
+            `SELECT tr.*,
+                    COALESCE(af.name, mf.name) AS from_name,
+                    COALESCE(at.name, mt.name) AS to_name,
+                    mf.name AS from_member_name,
+                    mt.name AS to_member_name
                FROM transfers tr
+          LEFT JOIN bank_accounts af ON af.id = tr.from_account_id
+          LEFT JOIN bank_accounts at ON at.id = tr.to_account_id
           LEFT JOIN members mf ON mf.id = tr.from_member_id
           LEFT JOIN members mt ON mt.id = tr.to_member_id
               WHERE tr.deleted_at IS NULL
            ORDER BY tr.date DESC, tr.created_at DESC`
         );
     }
-    async function transferCreate({ fromId, toId, amount, date, comment }) {
-        if (!fromId || !toId || fromId === toId) throw new Error('Selecione duas pessoas distintas.');
+    async function transferCreate({ fromId, toId, fromAccountId, toAccountId, amount, date, comment }) {
+        const fromAccId = fromAccountId || fromId;
+        const toAccId = toAccountId || toId;
+        if (!fromAccId || !toAccId || fromAccId === toAccId) throw new Error('Selecione duas contas distintas.');
+        const fromAcc = one(`SELECT id, member_id, name FROM bank_accounts WHERE id=? AND deleted_at IS NULL`, [fromAccId]);
+        const toAcc = one(`SELECT id, member_id, name FROM bank_accounts WHERE id=? AND deleted_at IS NULL`, [toAccId]);
+        if (!fromAcc || !toAcc) throw new Error('Conta bancaria nao encontrada.');
         const id = uid(); const ts = nowMs();
         run(
-            `INSERT INTO transfers(id,family_id,from_member_id,to_member_id,amount,date,comment,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)`,
-            [id, fid(), fromId, toId, Number(amount), date, comment || null, ts, ts]
+            `INSERT INTO transfers(
+                id,family_id,from_member_id,to_member_id,from_account_id,to_account_id,
+                amount,date,comment,created_at,updated_at
+             ) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+            [id, fid(), fromAcc.member_id, toAcc.member_id, fromAcc.id, toAcc.id, Number(amount), date, comment || null, ts, ts]
         );
         await persist();
         return one(`SELECT * FROM transfers WHERE id=?`, [id]);
@@ -1979,6 +2220,10 @@
         getAppSetting, setAppSetting,
         // entidades
         members:    { list: membersList, create: memberCreate, update: memberUpdate, remove: memberDelete },
+        accounts:   {
+            list: accountsList, get: accountGet, create: accountCreate, update: accountUpdate,
+            remove: accountDelete, forMember: accountsForMember, balance: accountBalance
+        },
         categories: { list: categoriesList, create: categoryCreate, update: categoryUpdate, remove: categoryDelete },
         cards:      {
             list: cardsList, get: cardGet, create: cardCreate, update: cardUpdate, remove: cardDelete,

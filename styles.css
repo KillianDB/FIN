@@ -721,6 +721,7 @@ input, textarea, select {
     background: var(--primary-2);
 }
 .picker-row .name { font-size: 15px; }
+.picker-row .meta { color: var(--text-dim); font-size: 12px; margin-top: 2px; }
 .picker-row .amount { color: var(--text-dim); font-size: 13px; }
 
 /* ======= TX FORM ======= */
