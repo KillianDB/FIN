@@ -77,15 +77,17 @@
             deleted_at        INTEGER
         );
         CREATE TABLE IF NOT EXISTS bank_accounts (
-            id          TEXT PRIMARY KEY,
-            family_id   TEXT NOT NULL,
-            member_id   TEXT NOT NULL,
-            name        TEXT NOT NULL,
-            icon        TEXT,
-            color       TEXT,
-            created_at  INTEGER NOT NULL,
-            updated_at  INTEGER NOT NULL,
-            deleted_at  INTEGER
+            id                    TEXT PRIMARY KEY,
+            family_id             TEXT NOT NULL,
+            member_id             TEXT NOT NULL,
+            name                  TEXT NOT NULL,
+            icon                  TEXT,
+            color                 TEXT,
+            initial_balance       REAL,
+            initial_balance_date  TEXT,
+            created_at            INTEGER NOT NULL,
+            updated_at            INTEGER NOT NULL,
+            deleted_at            INTEGER
         );
         CREATE TABLE IF NOT EXISTS categories (
             id         TEXT PRIMARY KEY,
@@ -351,7 +353,9 @@
             'created_at','updated_at','deleted_at'
         ],
         bank_accounts: [
-            'id','family_id','member_id','name','icon','color','created_at','updated_at','deleted_at'
+            'id','family_id','member_id','name','icon','color',
+            'initial_balance','initial_balance_date',
+            'created_at','updated_at','deleted_at'
         ],
         categories: ['id','family_id','name','type','icon','color','budget','sort_order','created_at','updated_at','deleted_at'],
         transactions: [
@@ -418,6 +422,10 @@
         transfers: [
             ['from_account_id', 'TEXT'],
             ['to_account_id', 'TEXT']
+        ],
+        bank_accounts: [
+            ['initial_balance', 'REAL'],
+            ['initial_balance_date', 'TEXT']
         ],
         members: [
             ['kind', "TEXT NOT NULL DEFAULT 'adult'"],
@@ -846,22 +854,37 @@
             [memberId]
         );
     }
-    async function accountCreate({ name, memberId, icon, color }) {
+    function normalizeInitialBalance(amount, date) {
+        const hasAmount = amount != null && amount !== '';
+        const hasDate = !!(date && String(date).trim());
+        if (!hasAmount && !hasDate) return { amount: null, date: null };
+        if (hasAmount && !hasDate) throw new Error('Informe a data do saldo inicial.');
+        if (!hasAmount && hasDate) throw new Error('Informe o valor do saldo inicial.');
+        const n = Number(amount);
+        if (!Number.isFinite(n)) throw new Error('Saldo inicial invalido.');
+        const d = String(date).trim();
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('Data do saldo inicial invalida.');
+        return { amount: n, date: d };
+    }
+
+    async function accountCreate({ name, memberId, icon, color, initialBalance, initialBalanceDate }) {
         if (!memberId) throw new Error('Selecione o titular (membro da familia).');
         const mem = one(`SELECT id FROM members WHERE id=? AND deleted_at IS NULL`, [memberId]);
         if (!mem) throw new Error('Membro nao encontrado.');
         const n = (name || '').trim();
         if (!n) throw new Error('Informe o nome da conta.');
+        const opening = normalizeInitialBalance(initialBalance, initialBalanceDate);
         const id = uid(); const ts = nowMs();
         run(
-            `INSERT INTO bank_accounts(id,family_id,member_id,name,icon,color,created_at,updated_at)
-             VALUES (?,?,?,?,?,?,?,?)`,
-            [id, fid(), memberId, n, icon || 'bank', color || '#78d68c', ts, ts]
+            `INSERT INTO bank_accounts(
+                id,family_id,member_id,name,icon,color,initial_balance,initial_balance_date,created_at,updated_at
+             ) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+            [id, fid(), memberId, n, icon || 'bank', color || '#78d68c', opening.amount, opening.date, ts, ts]
         );
         await persist();
         return accountGet(id);
     }
-    async function accountUpdate(id, { name, memberId, icon, color }) {
+    async function accountUpdate(id, { name, memberId, icon, color, initialBalance, initialBalanceDate }) {
         const cur = accountGet(id);
         if (!cur || cur.deleted_at) throw new Error('Conta nao encontrada.');
         const mid = memberId || cur.member_id;
@@ -869,9 +892,20 @@
         if (!mem) throw new Error('Membro nao encontrado.');
         const n = (name != null ? name : cur.name || '').trim();
         if (!n) throw new Error('Informe o nome da conta.');
+        const opening = (initialBalance !== undefined || initialBalanceDate !== undefined)
+            ? normalizeInitialBalance(
+                initialBalance !== undefined ? initialBalance : cur.initial_balance,
+                initialBalanceDate !== undefined ? initialBalanceDate : cur.initial_balance_date
+            )
+            : { amount: cur.initial_balance, date: cur.initial_balance_date };
         run(
-            `UPDATE bank_accounts SET name=?, member_id=?, icon=?, color=?, updated_at=? WHERE id=?`,
-            [n, mid, icon || cur.icon || 'bank', color || cur.color || '#78d68c', nowMs(), id]
+            `UPDATE bank_accounts
+                SET name=?, member_id=?, icon=?, color=?, initial_balance=?, initial_balance_date=?, updated_at=?
+              WHERE id=?`,
+            [
+                n, mid, icon || cur.icon || 'bank', color || cur.color || '#78d68c',
+                opening.amount, opening.date, nowMs(), id
+            ]
         );
         await persist();
         return accountGet(id);
@@ -891,13 +925,32 @@
         run(`UPDATE bank_accounts SET deleted_at=?, updated_at=? WHERE id=?`, [ts, ts, id]);
         await persist();
     }
+    /**
+     * Saldo = saldo inicial (na data de abertura) + receitas - despesas +/- transferencias
+     * com date >= data do saldo inicial (e dentro de filters.from/to, se houver).
+     */
     function accountBalance(accountId, filters) {
         const f = filters || {};
+        const acc = one(
+            `SELECT initial_balance, initial_balance_date FROM bank_accounts WHERE id=? AND deleted_at IS NULL`,
+            [accountId]
+        );
+        if (!acc) return 0;
+        const openDate = acc.initial_balance_date || null;
+        const openBal = Number(acc.initial_balance) || 0;
+
+        let from = f.from || null;
+        if (openDate) {
+            if (!from || from < openDate) from = openDate;
+        }
+        const to = f.to || null;
+
         const txWhere = ['t.deleted_at IS NULL', 't.account_id=?'];
         const trWhere = ['deleted_at IS NULL'];
         const params = [accountId];
-        if (f.from) { txWhere.push('t.date >= ?'); trWhere.push('date >= ?'); params.push(f.from); }
-        if (f.to)   { txWhere.push('t.date <= ?'); trWhere.push('date <= ?'); params.push(f.to); }
+        if (from) { txWhere.push('t.date >= ?'); trWhere.push('date >= ?'); params.push(from); }
+        if (to)   { txWhere.push('t.date <= ?'); trWhere.push('date <= ?'); params.push(to); }
+
         const income = one(
             `SELECT COALESCE(SUM(t.amount),0) AS v FROM transactions t WHERE t.type='income' AND ${txWhere.join(' AND ')}`,
             params
@@ -915,7 +968,18 @@
             `SELECT COALESCE(SUM(amount),0) AS v FROM transfers WHERE to_account_id=? AND ${trWhere.join(' AND ')}`,
             trParams
         );
-        return ((income && income.v) || 0) - ((expense && expense.v) || 0) + ((tIn && tIn.v) || 0) - ((tOut && tOut.v) || 0);
+
+        let includeOpen = openDate != null && acc.initial_balance != null;
+        if (includeOpen) {
+            if (f.from && f.from > openDate) includeOpen = false;
+            if (to && to < openDate) includeOpen = false;
+        }
+
+        return (includeOpen ? openBal : 0)
+            + ((income && income.v) || 0)
+            - ((expense && expense.v) || 0)
+            + ((tIn && tIn.v) || 0)
+            - ((tOut && tOut.v) || 0);
     }
 
     // ---- Categories ----

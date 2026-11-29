@@ -251,7 +251,7 @@
         // member form (perfil da família)
         memForm: { id: null, name: '', icon: 'user', color: '#78d68c', kind: 'adult', allowanceAmount: null, allowanceDay: null },
         // bank account form
-        bankForm: { id: null, name: '', memberId: null, icon: 'bank', color: '#78d68c' },
+        bankForm: { id: null, name: '', memberId: null, icon: 'bank', color: '#78d68c', initialBalance: '', initialBalanceDate: '' },
         memberFormReturnTo: 'accounts', // 'accounts' | 'account-form'
         playTab: 'board',
         playRewardMemberId: null,
@@ -1795,6 +1795,8 @@
             if (!a) return;
             bf.id = a.id; bf.name = a.name; bf.memberId = a.member_id;
             bf.icon = a.icon || 'bank'; bf.color = a.color || '#78d68c';
+            bf.initialBalance = a.initial_balance != null ? String(a.initial_balance) : '';
+            bf.initialBalanceDate = a.initial_balance_date || '';
             $('#account-form-title').textContent = 'Editar conta bancária';
             $('#btn-account-delete').hidden = false;
         } else {
@@ -1806,10 +1808,14 @@
             }
             bf.id = null; bf.name = ''; bf.memberId = members.length === 1 ? members[0].id : null;
             bf.icon = 'bank'; bf.color = '#78d68c';
+            bf.initialBalance = '';
+            bf.initialBalanceDate = '';
             $('#account-form-title').textContent = 'Nova conta bancária';
             $('#btn-account-delete').hidden = true;
         }
         $('#account-name').value = bf.name;
+        $('#account-initial-balance').value = bf.initialBalance;
+        $('#account-initial-date').value = bf.initialBalanceDate;
         syncAccountMemberSelect();
         const refresh = () => {
             renderIconGrid('#account-icon-grid', bf.icon, (k) => { bf.icon = k; refresh(); }, bf.color);
@@ -1849,9 +1855,23 @@
         bf.name = ($('#account-name').value || '').trim();
         if (!bf.name) { toast('Informe o nome da conta.'); return; }
         if (!bf.memberId) { toast('Selecione o titular (membro da família).'); return; }
+        const balRaw = ($('#account-initial-balance').value || '').trim();
+        const dateRaw = ($('#account-initial-date').value || '').trim();
+        if ((balRaw && !dateRaw) || (!balRaw && dateRaw)) {
+            toast('Informe valor e data do saldo inicial, ou deixe os dois em branco.');
+            return;
+        }
+        const payload = {
+            name: bf.name,
+            memberId: bf.memberId,
+            icon: bf.icon,
+            color: bf.color,
+            initialBalance: balRaw === '' ? null : Number(String(balRaw).replace(',', '.')),
+            initialBalanceDate: dateRaw || null
+        };
         try {
-            if (bf.id) await FinDB.accounts.update(bf.id, { name: bf.name, memberId: bf.memberId, icon: bf.icon, color: bf.color });
-            else await FinDB.accounts.create({ name: bf.name, memberId: bf.memberId, icon: bf.icon, color: bf.color });
+            if (bf.id) await FinDB.accounts.update(bf.id, payload);
+            else await FinDB.accounts.create(payload);
             toast('Conta salva.');
             showScreen('accounts');
             renderAll();

@@ -97,15 +97,17 @@ CREATE TABLE IF NOT EXISTS members (
 CREATE INDEX IF NOT EXISTS idx_members_family ON members(family_id, updated_at);
 
 CREATE TABLE IF NOT EXISTS bank_accounts (
-    id          TEXT PRIMARY KEY,
-    family_id   TEXT NOT NULL,
-    member_id   TEXT NOT NULL,
-    name        TEXT NOT NULL,
-    icon        TEXT,
-    color       TEXT,
-    created_at  INTEGER NOT NULL,
-    updated_at  INTEGER NOT NULL,
-    deleted_at  INTEGER,
+    id                    TEXT PRIMARY KEY,
+    family_id             TEXT NOT NULL,
+    member_id             TEXT NOT NULL,
+    name                  TEXT NOT NULL,
+    icon                  TEXT,
+    color                 TEXT,
+    initial_balance       REAL,
+    initial_balance_date  TEXT,
+    created_at            INTEGER NOT NULL,
+    updated_at            INTEGER NOT NULL,
+    deleted_at            INTEGER,
     FOREIGN KEY (family_id) REFERENCES families(id)
 );
 CREATE INDEX IF NOT EXISTS idx_bank_accounts_family ON bank_accounts(family_id, updated_at);
@@ -426,7 +428,9 @@ export const SYNC_TABLES = {
         'created_at','updated_at','deleted_at'
     ],
     bank_accounts: [
-        'id','family_id','member_id','name','icon','color','created_at','updated_at','deleted_at'
+        'id','family_id','member_id','name','icon','color',
+        'initial_balance','initial_balance_date',
+        'created_at','updated_at','deleted_at'
     ],
     categories: ['id','family_id','name','type','icon','color','budget','sort_order','created_at','updated_at','deleted_at'],
     transactions: [
@@ -491,6 +495,8 @@ export const SCHEMA_ALTERS = [
     { table: 'transactions', column: 'account_id',           ddl: 'TEXT' },
     { table: 'transfers',    column: 'from_account_id',      ddl: 'TEXT' },
     { table: 'transfers',    column: 'to_account_id',        ddl: 'TEXT' },
+    { table: 'bank_accounts', column: 'initial_balance',     ddl: 'REAL' },
+    { table: 'bank_accounts', column: 'initial_balance_date', ddl: 'TEXT' },
     { table: 'members',      column: 'kind',                ddl: "TEXT NOT NULL DEFAULT 'adult'" },
     { table: 'members',      column: 'login_enabled',       ddl: 'INTEGER NOT NULL DEFAULT 1' },
     { table: 'members',      column: 'allowance_amount',    ddl: 'REAL' },
