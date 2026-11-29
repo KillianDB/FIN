@@ -871,6 +871,59 @@ input, textarea, select {
 .date-pill.active .small { color: rgba(255, 255, 255, .8); }
 .date-pill.calendar { display: flex; align-items: center; justify-content: center; }
 
+/* ======= CALENDÁRIO (sheet data) ======= */
+.cal-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+.cal-month-label {
+    font-size: 15px;
+    font-weight: 600;
+    text-transform: capitalize;
+    flex: 1;
+    text-align: center;
+}
+.cal-weekdays {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 2px;
+    margin-bottom: 6px;
+    text-align: center;
+    font-size: 11px;
+    color: var(--text-dim);
+    font-weight: 600;
+}
+.cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 4px;
+}
+.cal-day {
+    aspect-ratio: 1;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--text);
+    font-size: 14px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+}
+.cal-day:hover { background: var(--overlay); }
+.cal-day.outside { color: var(--text-dim); opacity: .45; }
+.cal-day.today { box-shadow: inset 0 0 0 1.5px var(--primary); }
+.cal-day.selected {
+    background: var(--primary);
+    color: #fff;
+    font-weight: 600;
+}
+.cal-day.selected.today { box-shadow: none; }
+
 /* tags */
 .tag-list {
     display: flex;

@@ -251,7 +251,9 @@
         accountFilterId: 'total', // 'total' or memberId
         hideBalance: false,
         // tx list filters
-        txFilter: { type: 'all', memberId: '', from: '', to: '' }
+        txFilter: { type: 'all', memberId: '', from: '', to: '' },
+        // calendário do formulário de tx (mês visível)
+        calView: new Date()
     };
 
     // estado global de auth
@@ -1158,18 +1160,7 @@
         calBtn.type = 'button';
         calBtn.className = 'date-pill calendar';
         calBtn.innerHTML = svg('M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14v10zM7 12h5v5H7v-5z', 22);
-        calBtn.addEventListener('click', () => {
-            const inp = document.createElement('input');
-            inp.type = 'date';
-            inp.value = f.date;
-            inp.style.position = 'fixed';
-            inp.style.opacity = '0';
-            document.body.appendChild(inp);
-            inp.addEventListener('change', () => { f.date = inp.value; document.body.removeChild(inp); renderTxForm(); });
-            inp.addEventListener('blur', () => setTimeout(() => inp.remove(), 0));
-            inp.click();
-            inp.focus();
-        });
+        calBtn.addEventListener('click', openTxDatePicker);
         dr.appendChild(calBtn);
 
         // cartão / parcelas — só em despesas
@@ -1244,6 +1235,53 @@
         el.textContent = preview.map(p =>
             `${p.number}/${p.count}: ${fmtBRL(p.amount)} em ${parseISO(p.date).toLocaleDateString('pt-BR')}`
         ).join(' · ');
+    }
+
+    function openTxDatePicker() {
+        const base = state.txForm.date ? parseISO(state.txForm.date) : new Date();
+        state.calView = new Date(base.getFullYear(), base.getMonth(), 1);
+        renderCalGrid();
+        openSheet('sheet-tx-date');
+    }
+
+    function renderCalGrid() {
+        const view = state.calView;
+        const selected = state.txForm.date;
+        const todayIso = isoDate(new Date());
+
+        $('#cal-month-label').textContent = view.toLocaleDateString('pt-BR', {
+            month: 'long', year: 'numeric'
+        });
+
+        const grid = $('#cal-grid');
+        grid.innerHTML = '';
+
+        // Segunda = 0 … Domingo = 6 (igual à grade Sem–Dom)
+        const first = new Date(view.getFullYear(), view.getMonth(), 1);
+        const startOffset = (first.getDay() + 6) % 7;
+        const start = new Date(first);
+        start.setDate(1 - startOffset);
+
+        for (let i = 0; i < 42; i++) {
+            const d = new Date(start);
+            d.setDate(start.getDate() + i);
+            const iso = isoDate(d);
+            const outside = d.getMonth() !== view.getMonth();
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'cal-day'
+                + (outside ? ' outside' : '')
+                + (iso === todayIso ? ' today' : '')
+                + (iso === selected ? ' selected' : '');
+            btn.textContent = String(d.getDate());
+            btn.setAttribute('aria-label', d.toLocaleDateString('pt-BR'));
+            btn.addEventListener('click', () => {
+                state.txForm.date = iso;
+                closeSheet('sheet-tx-date');
+                renderTxForm();
+            });
+            grid.appendChild(btn);
+        }
     }
 
     function openTxCardPicker() {
@@ -2358,6 +2396,22 @@
 
         // FAB add transaction (home)
         $('#btn-add-tx').addEventListener('click', () => openTxForm(null));
+
+        // calendário do formulário de tx
+        $('#cal-prev').addEventListener('click', () => {
+            state.calView = new Date(state.calView.getFullYear(), state.calView.getMonth() - 1, 1);
+            renderCalGrid();
+        });
+        $('#cal-next').addEventListener('click', () => {
+            state.calView = new Date(state.calView.getFullYear(), state.calView.getMonth() + 1, 1);
+            renderCalGrid();
+        });
+        $('#btn-cal-today').addEventListener('click', () => {
+            const now = new Date();
+            state.txForm.date = isoDate(now);
+            closeSheet('sheet-tx-date');
+            renderTxForm();
+        });
 
         // home account pill
         $('#btn-account-pill').addEventListener('click', openHomeAccountPicker);

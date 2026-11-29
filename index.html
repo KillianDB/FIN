@@ -751,6 +751,24 @@
             </div>
         </div>
 
+        <div id="sheet-tx-date" class="sheet" aria-hidden="true">
+            <div class="sheet-handle"></div>
+            <h2 class="sheet-title">Escolher data</h2>
+            <div class="cal-nav">
+                <button type="button" class="icon-btn" id="cal-prev" aria-label="Mês anterior">‹</button>
+                <div class="cal-month-label" id="cal-month-label"></div>
+                <button type="button" class="icon-btn" id="cal-next" aria-label="Próximo mês">›</button>
+            </div>
+            <div class="cal-weekdays" aria-hidden="true">
+                <span>Seg</span><span>Ter</span><span>Qua</span><span>Qui</span><span>Sex</span><span>Sáb</span><span>Dom</span>
+            </div>
+            <div class="cal-grid" id="cal-grid"></div>
+            <div class="sheet-actions">
+                <button class="btn-text" data-close-sheet="sheet-tx-date">CANCELAR</button>
+                <button class="btn-text primary" id="btn-cal-today">HOJE</button>
+            </div>
+        </div>
+
         <!-- =====================
              ICON PICKER (sheet, used by category & account 'mais')
         ====================== -->
