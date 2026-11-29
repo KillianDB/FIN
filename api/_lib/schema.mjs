@@ -85,6 +85,7 @@ CREATE TABLE IF NOT EXISTS members (
     name              TEXT NOT NULL,
     icon              TEXT,
     color             TEXT,
+    avatar            TEXT, -- data URL JPEG comprimido (foto/avatar gerado)
     kind              TEXT NOT NULL DEFAULT 'adult', -- adult | teen | child
     login_enabled     INTEGER NOT NULL DEFAULT 1,
     allowance_amount  REAL,
@@ -424,7 +425,7 @@ CREATE INDEX IF NOT EXISTS idx_fchal_family ON family_challenges(family_id, upda
 /** Lista das tabelas de dados sincronizaveis e suas colunas (para o sync). */
 export const SYNC_TABLES = {
     members: [
-        'id','family_id','name','icon','color','kind','login_enabled','allowance_amount','allowance_day',
+        'id','family_id','name','icon','color','avatar','kind','login_enabled','allowance_amount','allowance_day',
         'created_at','updated_at','deleted_at'
     ],
     bank_accounts: [
@@ -500,7 +501,8 @@ export const SCHEMA_ALTERS = [
     { table: 'members',      column: 'kind',                ddl: "TEXT NOT NULL DEFAULT 'adult'" },
     { table: 'members',      column: 'login_enabled',       ddl: 'INTEGER NOT NULL DEFAULT 1' },
     { table: 'members',      column: 'allowance_amount',    ddl: 'REAL' },
-    { table: 'members',      column: 'allowance_day',       ddl: 'INTEGER' }
+    { table: 'members',      column: 'allowance_day',       ddl: 'INTEGER' },
+    { table: 'members',      column: 'avatar',              ddl: 'TEXT' }
 ];
 
 /** Indices que dependem de colunas adicionadas via ALTER — rodam depois dos ALTERs. */

@@ -68,6 +68,7 @@
             name              TEXT NOT NULL,
             icon              TEXT,
             color             TEXT,
+            avatar            TEXT,
             kind              TEXT NOT NULL DEFAULT 'adult',
             login_enabled     INTEGER NOT NULL DEFAULT 1,
             allowance_amount  REAL,
@@ -349,7 +350,7 @@
     // Tabelas e colunas usadas no sync (precisam casar com api/_lib/schema.mjs SYNC_TABLES)
     const SYNC_TABLES = {
         members: [
-            'id','family_id','name','icon','color','kind','login_enabled','allowance_amount','allowance_day',
+            'id','family_id','name','icon','color','avatar','kind','login_enabled','allowance_amount','allowance_day',
             'created_at','updated_at','deleted_at'
         ],
         bank_accounts: [
@@ -431,7 +432,8 @@
             ['kind', "TEXT NOT NULL DEFAULT 'adult'"],
             ['login_enabled', 'INTEGER NOT NULL DEFAULT 1'],
             ['allowance_amount', 'REAL'],
-            ['allowance_day', 'INTEGER']
+            ['allowance_day', 'INTEGER'],
+            ['avatar', 'TEXT']
         ]
     };
 
@@ -847,15 +849,16 @@
     function membersList() {
         return rows(`SELECT * FROM members WHERE deleted_at IS NULL ORDER BY created_at ASC`);
     }
-    async function memberCreate({ name, icon, color, kind, loginEnabled, allowanceAmount, allowanceDay }) {
+    async function memberCreate({ name, icon, color, avatar, kind, loginEnabled, allowanceAmount, allowanceDay }) {
         const id = uid(); const ts = nowMs();
         const k = normalizeMemberKind(kind);
         const memberColor = color || '#78d68c';
+        const av = normalizeAvatar(avatar);
         run(
-            `INSERT INTO members(id,family_id,name,icon,color,kind,login_enabled,allowance_amount,allowance_day,created_at,updated_at)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+            `INSERT INTO members(id,family_id,name,icon,color,avatar,kind,login_enabled,allowance_amount,allowance_day,created_at,updated_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
             [
-                id, fid(), name, icon || 'user', memberColor, k,
+                id, fid(), name, icon || 'user', memberColor, av, k,
                 loginEnabled === 0 || loginEnabled === false ? 0 : 1,
                 allowanceAmount != null && allowanceAmount !== '' ? Number(allowanceAmount) : null,
                 allowanceDay != null && allowanceDay !== '' ? Number(allowanceDay) : null,
@@ -872,7 +875,7 @@
         await persist();
         return one(`SELECT * FROM members WHERE id=?`, [id]);
     }
-    async function memberUpdate(id, { name, icon, color, kind, loginEnabled, allowanceAmount, allowanceDay }) {
+    async function memberUpdate(id, { name, icon, color, avatar, kind, loginEnabled, allowanceAmount, allowanceDay }) {
         const cur = one(`SELECT * FROM members WHERE id=?`, [id]);
         const k = kind != null ? normalizeMemberKind(kind) : (cur && cur.kind) || 'adult';
         const login = loginEnabled === undefined
@@ -884,15 +887,24 @@
         const allowDay = allowanceDay === undefined
             ? (cur && cur.allowance_day)
             : (allowanceDay != null && allowanceDay !== '' ? Number(allowanceDay) : null);
+        const av = avatar === undefined ? (cur && cur.avatar) : normalizeAvatar(avatar);
         run(
-            `UPDATE members SET name=?, icon=?, color=?, kind=?, login_enabled=?, allowance_amount=?, allowance_day=?, updated_at=? WHERE id=?`,
-            [name, icon || 'user', color || '#78d68c', k, login, allowAmt, allowDay, nowMs(), id]
+            `UPDATE members SET name=?, icon=?, color=?, avatar=?, kind=?, login_enabled=?, allowance_amount=?, allowance_day=?, updated_at=? WHERE id=?`,
+            [name, icon || 'user', color || '#78d68c', av, k, login, allowAmt, allowDay, nowMs(), id]
         );
         await persist();
     }
     function normalizeMemberKind(kind) {
         const k = String(kind || 'adult').toLowerCase();
         return (k === 'teen' || k === 'child' || k === 'adult') ? k : 'adult';
+    }
+    function normalizeAvatar(avatar) {
+        if (avatar == null || avatar === '') return null;
+        const s = String(avatar);
+        if (!s.startsWith('data:image/')) return null;
+        // Evita payloads enormes no sync (~120KB de data URL)
+        if (s.length > 160000) return null;
+        return s;
     }
     async function memberDelete(id) {
         const has = one(`SELECT 1 AS x FROM transactions   WHERE deleted_at IS NULL AND payer_id=? LIMIT 1`, [id])

@@ -186,6 +186,330 @@
         const sm = opts && opts.sm ? 'sm' : '';
         return `<span class="cat-icon ${sm} ${cls}" style="background:${(category && category.color) || '#78d68c'}">${iconHTML((category && category.icon) || 'help', sm ? 18 : 22)}</span>`;
     }
+    function isAvatarDataUrl(v) {
+        return typeof v === 'string' && v.startsWith('data:image/') && v.length < 160000;
+    }
+    function memberAvatarHTML(member, size, opts) {
+        const cls = (opts && opts.className) || '';
+        const sm = opts && opts.sm ? 'sm' : '';
+        const color = (member && member.color) || '#78d68c';
+        const iconSize = size || (sm ? 18 : 22);
+        if (member && isAvatarDataUrl(member.avatar)) {
+            return `<span class="cat-icon has-photo ${sm} ${cls}" style="background:${color}"><img src="${member.avatar}" alt="" /></span>`;
+        }
+        return `<span class="cat-icon ${sm} ${cls}" style="background:${color}">${iconHTML((member && member.icon) || 'user', iconSize)}</span>`;
+    }
+    // ---- Bonequinho estilo Funko (SVG offline) ----
+    const FUNKO_SKINS = ['#f6d7b0', '#e8b889', '#c68642', '#8d5524', '#ffe0bd', '#d4a574'];
+    const FUNKO_HAIRS = [
+        { id: 'short', label: 'Curto' },
+        { id: 'long', label: 'Longo' },
+        { id: 'bun', label: 'Coque' },
+        { id: 'curly', label: 'Cacheado' },
+        { id: 'mohawk', label: 'Moicano' },
+        { id: 'bang', label: 'Franja' },
+        { id: 'bald', label: 'Careca' }
+    ];
+    const FUNKO_HAIR_COLORS = ['#1f1a17', '#3b2314', '#6b3f1d', '#c45c26', '#d4a017', '#ef5350', '#3d5afe', '#9aa3b5'];
+    const FUNKO_EYES = [
+        { id: 'classic', label: 'Clássico' },
+        { id: 'big', label: 'Grandes' },
+        { id: 'happy', label: 'Feliz' },
+        { id: 'wink', label: 'Piscada' }
+    ];
+    const FUNKO_OUTFITS = [
+        { id: 'tee', label: 'Camiseta' },
+        { id: 'hoodie', label: 'Moletom' },
+        { id: 'dress', label: 'Vestido' },
+        { id: 'suit', label: 'Social' }
+    ];
+    const FUNKO_OUTFIT_COLORS = ['#78d68c', '#3d5afe', '#ef5350', '#ffad60', '#ec4899', '#489e9e', '#1f2937', '#f5f5f5'];
+    const FUNKO_ACCESSORIES = [
+        { id: 'none', label: 'Nenhum' },
+        { id: 'glasses', label: 'Óculos' },
+        { id: 'cap', label: 'Boné' },
+        { id: 'bow', label: 'Laço' },
+        { id: 'headphones', label: 'Fone' },
+        { id: 'star', label: 'Estrela' }
+    ];
+
+    function defaultFunkoConfig(seedColor) {
+        const outfit = FUNKO_OUTFIT_COLORS.includes(seedColor) ? seedColor : FUNKO_OUTFIT_COLORS[0];
+        return {
+            v: 1,
+            skin: 1,
+            hair: 'short',
+            hairColor: FUNKO_HAIR_COLORS[0],
+            eyes: 'classic',
+            outfit: 'tee',
+            outfitColor: outfit,
+            accessory: 'none'
+        };
+    }
+
+    function funkoHairSvg(cfg, hx, hy) {
+        const c = cfg.hairColor;
+        switch (cfg.hair) {
+            case 'bald':
+                return '';
+            case 'long':
+                return `<path d="M42 78 Q40 42 100 30 Q160 42 158 78 L155 128 Q100 118 45 128 Z" fill="${c}"/>
+                    <ellipse cx="58" cy="120" rx="14" ry="34" fill="${c}"/>
+                    <ellipse cx="142" cy="120" rx="14" ry="34" fill="${c}"/>`;
+            case 'bun':
+                return `<ellipse cx="100" cy="34" rx="22" ry="18" fill="${c}"/>
+                    <path d="M48 86 Q50 40 100 34 Q150 40 152 86 Q100 70 48 86 Z" fill="${c}"/>`;
+            case 'curly':
+                return `<circle cx="58" cy="58" r="18" fill="${c}"/><circle cx="82" cy="42" r="16" fill="${c}"/>
+                    <circle cx="118" cy="40" r="17" fill="${c}"/><circle cx="142" cy="58" r="18" fill="${c}"/>
+                    <circle cx="100" cy="36" r="15" fill="${c}"/><path d="M48 78 Q100 52 152 78 Q100 68 48 78 Z" fill="${c}"/>`;
+            case 'mohawk':
+                return `<path d="M88 78 L92 18 L108 18 L112 78 Z" fill="${c}"/>
+                    <path d="M55 78 Q100 58 145 78 Q100 68 55 78 Z" fill="${c}"/>`;
+            case 'bang':
+                return `<path d="M45 86 Q48 38 100 32 Q152 38 155 86 Q130 62 100 58 Q70 62 45 86 Z" fill="${c}"/>
+                    <path d="M62 70 Q90 88 100 72 Q110 88 138 70 Q100 92 62 70 Z" fill="${c}"/>`;
+            default: // short
+                return `<path d="M46 86 Q50 40 100 34 Q150 40 154 86 Q120 62 100 60 Q80 62 46 86 Z" fill="${c}"/>`;
+        }
+    }
+
+    function funkoEyesSvg(cfg) {
+        switch (cfg.eyes) {
+            case 'big':
+                return `<ellipse cx="78" cy="100" rx="11" ry="14" fill="#1a1a1a"/>
+                    <ellipse cx="122" cy="100" rx="11" ry="14" fill="#1a1a1a"/>
+                    <circle cx="74" cy="94" r="3.2" fill="#fff"/><circle cx="118" cy="94" r="3.2" fill="#fff"/>`;
+            case 'happy':
+                return `<path d="M68 100 Q78 92 88 100" stroke="#1a1a1a" stroke-width="4" fill="none" stroke-linecap="round"/>
+                    <path d="M112 100 Q122 92 132 100" stroke="#1a1a1a" stroke-width="4" fill="none" stroke-linecap="round"/>`;
+            case 'wink':
+                return `<ellipse cx="78" cy="100" rx="8" ry="10" fill="#1a1a1a"/>
+                    <circle cx="75" cy="96" r="2.4" fill="#fff"/>
+                    <path d="M112 100 Q122 94 132 100" stroke="#1a1a1a" stroke-width="4" fill="none" stroke-linecap="round"/>`;
+            default:
+                return `<ellipse cx="78" cy="100" rx="8" ry="10" fill="#1a1a1a"/>
+                    <ellipse cx="122" cy="100" rx="8" ry="10" fill="#1a1a1a"/>
+                    <circle cx="75" cy="96" r="2.4" fill="#fff"/><circle cx="119" cy="96" r="2.4" fill="#fff"/>`;
+        }
+    }
+
+    function funkoBodySvg(cfg, skin) {
+        const o = cfg.outfitColor;
+        const dark = 'rgba(0,0,0,.12)';
+        if (cfg.outfit === 'dress') {
+            return `<path d="M74 148 L66 188 L134 188 L126 148 Z" fill="${o}"/>
+                <path d="M74 148 Q100 156 126 148 L126 162 Q100 170 74 162 Z" fill="${dark}"/>
+                <ellipse cx="70" cy="152" rx="9" ry="7" fill="${skin}"/>
+                <ellipse cx="130" cy="152" rx="9" ry="7" fill="${skin}"/>`;
+        }
+        if (cfg.outfit === 'hoodie') {
+            return `<rect x="74" y="146" width="52" height="42" rx="12" fill="${o}"/>
+                <path d="M74 152 Q100 138 126 152 L126 168 Q100 156 74 168 Z" fill="${o}"/>
+                <rect x="92" y="160" width="16" height="18" rx="3" fill="${dark}"/>
+                <ellipse cx="68" cy="156" rx="10" ry="8" fill="${o}"/>
+                <ellipse cx="132" cy="156" rx="10" ry="8" fill="${o}"/>
+                <ellipse cx="62" cy="158" rx="7" ry="6" fill="${skin}"/>
+                <ellipse cx="138" cy="158" rx="7" ry="6" fill="${skin}"/>`;
+        }
+        if (cfg.outfit === 'suit') {
+            return `<rect x="76" y="146" width="48" height="42" rx="8" fill="${o}"/>
+                <path d="M100 146 L88 188 L112 188 Z" fill="#f3f4f6"/>
+                <rect x="96" y="146" width="8" height="20" fill="#1f2937"/>
+                <ellipse cx="70" cy="154" rx="8" ry="6" fill="${skin}"/>
+                <ellipse cx="130" cy="154" rx="8" ry="6" fill="${skin}"/>`;
+        }
+        // tee
+        return `<rect x="76" y="146" width="48" height="42" rx="10" fill="${o}"/>
+            <path d="M76 146 L88 158 L112 158 L124 146 Z" fill="${dark}"/>
+            <ellipse cx="70" cy="154" rx="8" ry="6" fill="${skin}"/>
+            <ellipse cx="130" cy="154" rx="8" ry="6" fill="${skin}"/>`;
+    }
+
+    function funkoAccessorySvg(cfg) {
+        switch (cfg.accessory) {
+            case 'glasses':
+                return `<rect x="62" y="92" width="30" height="20" rx="6" fill="none" stroke="#222" stroke-width="3"/>
+                    <rect x="108" y="92" width="30" height="20" rx="6" fill="none" stroke="#222" stroke-width="3"/>
+                    <path d="M92 102 H108" stroke="#222" stroke-width="3"/>`;
+            case 'cap':
+                return `<ellipse cx="100" cy="52" rx="48" ry="16" fill="#ef5350"/>
+                    <path d="M58 56 Q100 20 142 56 Z" fill="#ef5350"/>
+                    <rect x="100" y="48" width="46" height="10" rx="4" fill="#c62828"/>`;
+            case 'bow':
+                return `<path d="M78 48 L100 58 L78 68 Z" fill="#ec4899"/>
+                    <path d="M122 48 L100 58 L122 68 Z" fill="#ec4899"/>
+                    <circle cx="100" cy="58" r="6" fill="#be185d"/>`;
+            case 'headphones':
+                return `<path d="M48 90 Q48 48 100 42 Q152 48 152 90" fill="none" stroke="#333" stroke-width="8" stroke-linecap="round"/>
+                    <rect x="40" y="86" width="16" height="28" rx="6" fill="#555"/>
+                    <rect x="144" y="86" width="16" height="28" rx="6" fill="#555"/>`;
+            case 'star':
+                return `<polygon points="156,70 160,82 172,82 162,90 166,102 156,94 146,102 150,90 140,82 152,82" fill="#f5c518"/>`;
+            default:
+                return '';
+        }
+    }
+
+    function buildFunkoSvg(cfg) {
+        const c = Object.assign(defaultFunkoConfig(), cfg || {});
+        const skin = FUNKO_SKINS[Math.max(0, Math.min(FUNKO_SKINS.length - 1, Number(c.skin) || 0))];
+        const meta = encodeURIComponent(JSON.stringify({
+            v: 1, skin: c.skin, hair: c.hair, hairColor: c.hairColor, eyes: c.eyes,
+            outfit: c.outfit, outfitColor: c.outfitColor, accessory: c.accessory
+        }));
+        return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" data-funko="${meta}">
+            <ellipse cx="100" cy="188" rx="36" ry="6" fill="rgba(0,0,0,.18)"/>
+            ${funkoBodySvg(c, skin)}
+            <circle cx="100" cy="96" r="58" fill="${skin}"/>
+            <ellipse cx="100" cy="128" rx="22" ry="10" fill="rgba(0,0,0,.06)"/>
+            ${funkoHairSvg(c)}
+            ${funkoEyesSvg(c)}
+            <ellipse cx="62" cy="112" rx="8" ry="5" fill="rgba(255,120,120,.22)"/>
+            <ellipse cx="138" cy="112" rx="8" ry="5" fill="rgba(255,120,120,.22)"/>
+            ${funkoAccessorySvg(c)}
+        </svg>`;
+    }
+
+    function funkoToDataUrl(cfg) {
+        const svg = buildFunkoSvg(cfg);
+        return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    }
+
+    function parseFunkoConfig(avatar) {
+        if (!avatar || typeof avatar !== 'string') return null;
+        try {
+            let svg = avatar;
+            if (avatar.startsWith('data:image/svg+xml')) {
+                const comma = avatar.indexOf(',');
+                const payload = avatar.slice(comma + 1);
+                svg = avatar.includes(';base64,')
+                    ? atob(payload)
+                    : decodeURIComponent(payload);
+            } else if (!avatar.includes('<svg')) {
+                return null;
+            }
+            const m = svg.match(/data-funko="([^"]+)"/);
+            if (!m) return null;
+            const cfg = JSON.parse(decodeURIComponent(m[1]));
+            return Object.assign(defaultFunkoConfig(), cfg);
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function compressImageFile(file, maxSide) {
+        return new Promise((resolve, reject) => {
+            if (!file || !String(file.type || '').startsWith('image/')) {
+                reject(new Error('Arquivo de imagem inválido.'));
+                return;
+            }
+            const reader = new FileReader();
+            reader.onerror = () => reject(new Error('Não foi possível ler a imagem.'));
+            reader.onload = () => {
+                const img = new Image();
+                img.onerror = () => reject(new Error('Imagem corrompida.'));
+                img.onload = () => {
+                    const side = maxSide || 192;
+                    const scale = Math.min(1, side / Math.max(img.width, img.height));
+                    const w = Math.max(1, Math.round(img.width * scale));
+                    const h = Math.max(1, Math.round(img.height * scale));
+                    const canvas = document.createElement('canvas');
+                    canvas.width = side;
+                    canvas.height = side;
+                    const ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#1a1d24';
+                    ctx.fillRect(0, 0, side, side);
+                    const x = Math.round((side - w) / 2);
+                    const y = Math.round((side - h) / 2);
+                    ctx.drawImage(img, x, y, w, h);
+                    let q = 0.78;
+                    let out = canvas.toDataURL('image/jpeg', q);
+                    while (out.length > 140000 && q > 0.45) {
+                        q -= 0.08;
+                        out = canvas.toDataURL('image/jpeg', q);
+                    }
+                    if (out.length > 160000) {
+                        reject(new Error('Imagem muito grande. Tente outra foto.'));
+                        return;
+                    }
+                    resolve(out);
+                };
+                img.src = reader.result;
+            };
+            reader.readAsDataURL(file);
+        });
+    }
+    function syncMemberAvatarPreview() {
+        const mem = state.memForm;
+        const box = $('#member-avatar-preview');
+        const clearBtn = $('#btn-member-avatar-clear');
+        if (!box) return;
+        box.innerHTML = memberAvatarHTML({
+            name: mem.name, icon: mem.icon, color: mem.color, avatar: mem.avatar
+        }, 34);
+        if (clearBtn) clearBtn.hidden = !isAvatarDataUrl(mem.avatar);
+    }
+
+    function renderFunkoPreview() {
+        const box = $('#funko-preview');
+        if (!box) return;
+        box.innerHTML = buildFunkoSvg(state.funkoForm);
+    }
+
+    function renderFunkoOptions() {
+        const root = $('#funko-options');
+        if (!root) return;
+        const cfg = state.funkoForm;
+        const group = (label, html) =>
+            `<div class="funko-group"><div class="funko-group-label">${label}</div><div class="funko-chip-row">${html}</div></div>`;
+
+        const skins = FUNKO_SKINS.map((c, i) =>
+            `<button type="button" class="funko-swatch ${cfg.skin === i ? 'active' : ''}" data-funko-field="skin" data-funko-value="${i}" style="background:${c}" aria-label="Tom de pele ${i + 1}"></button>`
+        ).join('');
+        const hairs = FUNKO_HAIRS.map(h =>
+            `<button type="button" class="funko-chip ${cfg.hair === h.id ? 'active' : ''}" data-funko-field="hair" data-funko-value="${h.id}">${h.label}</button>`
+        ).join('');
+        const hairColors = FUNKO_HAIR_COLORS.map(c =>
+            `<button type="button" class="funko-swatch ${cfg.hairColor === c ? 'active' : ''}" data-funko-field="hairColor" data-funko-value="${c}" style="background:${c}" aria-label="Cor do cabelo"></button>`
+        ).join('');
+        const eyes = FUNKO_EYES.map(e =>
+            `<button type="button" class="funko-chip ${cfg.eyes === e.id ? 'active' : ''}" data-funko-field="eyes" data-funko-value="${e.id}">${e.label}</button>`
+        ).join('');
+        const outfits = FUNKO_OUTFITS.map(o =>
+            `<button type="button" class="funko-chip ${cfg.outfit === o.id ? 'active' : ''}" data-funko-field="outfit" data-funko-value="${o.id}">${o.label}</button>`
+        ).join('');
+        const outfitColors = FUNKO_OUTFIT_COLORS.map(c =>
+            `<button type="button" class="funko-swatch ${cfg.outfitColor === c ? 'active' : ''}" data-funko-field="outfitColor" data-funko-value="${c}" style="background:${c}" aria-label="Cor da roupa"></button>`
+        ).join('');
+        const acc = FUNKO_ACCESSORIES.map(a =>
+            `<button type="button" class="funko-chip ${cfg.accessory === a.id ? 'active' : ''}" data-funko-field="accessory" data-funko-value="${a.id}">${a.label}</button>`
+        ).join('');
+
+        root.innerHTML =
+            group('Pele', skins) +
+            group('Cabelo', hairs) +
+            group('Cor do cabelo', hairColors) +
+            group('Olhos', eyes) +
+            group('Roupa', outfits) +
+            group('Cor da roupa', outfitColors) +
+            group('Acessório', acc);
+    }
+
+    function openFunkoBuilder() {
+        const existing = parseFunkoConfig(state.memForm.avatar);
+        state.funkoForm = existing || defaultFunkoConfig(state.memForm.color);
+        renderFunkoPreview();
+        renderFunkoOptions();
+        openSheet('sheet-funko');
+    }
+
+    function applyFunkoSelection() {
+        state.memForm.avatar = funkoToDataUrl(state.funkoForm);
+        syncMemberAvatarPreview();
+        closeSheet('sheet-funko');
+        toast('Avatar pronto!');
+    }
 
     function toast(msg) {
         const el = $('#toast');
@@ -249,7 +573,8 @@
         // category form
         catForm: { id: null, name: '', type: 'expense', icon: 'help', color: '#78d68c', budget: null },
         // member form (perfil da família)
-        memForm: { id: null, name: '', icon: 'user', color: '#78d68c', kind: 'adult', allowanceAmount: null, allowanceDay: null },
+        memForm: { id: null, name: '', icon: 'user', color: '#78d68c', avatar: null, kind: 'adult', allowanceAmount: null, allowanceDay: null },
+        funkoForm: null,
         // bank account form
         bankForm: { id: null, name: '', memberId: null, icon: 'bank', color: '#78d68c', initialBalance: '', initialBalanceDate: '' },
         memberFormReturnTo: 'accounts', // 'accounts' | 'account-form'
@@ -752,6 +1077,28 @@
         const list = await FinDB.listFamilies();
         const cur = list.find(f => f.id === id);
         $('#drawer-family-name').textContent = cur ? cur.name : 'FIN';
+
+        const members = FinDB.members.list();
+        const linkedId = (state.currentFamily && state.currentFamily.member_id)
+            || (cur && cur.member_id)
+            || null;
+        const linked = linkedId ? members.find(m => m.id === linkedId) : null;
+        const me = linked || members[0] || null;
+        const av = $('#drawer-avatar');
+        const sub = $('#drawer-user-label');
+        if (av) {
+            if (me) {
+                av.innerHTML = memberAvatarHTML(me, 28);
+                av.dataset.memberId = me.id;
+            } else {
+                av.innerHTML = `<svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="8" r="4"/></svg>`;
+                delete av.dataset.memberId;
+            }
+        }
+        if (sub) {
+            const label = (state.user && (state.user.displayName || state.user.email)) || 'Gestão financeira familiar';
+            sub.textContent = me ? `${me.name} · ${label}` : label;
+        }
     }
 
     // ============== Navegação entre screens ==============
@@ -1437,7 +1784,7 @@
             const el = document.createElement('div');
             el.className = 'row-item';
             el.innerHTML = `
-                <span class="cat-icon" style="background:${row.member.color || '#78d68c'}">${iconHTML(row.member.icon || 'user', 22)}</span>
+                ${memberAvatarHTML(row.member, 22)}
                 <div class="name">${i === 0 ? '🥇 ' : i === 1 ? '🥈 ' : i === 2 ? '🥉 ' : ''}${escapeHTML(row.member.name)}
                     <div class="sub">${row.title} · Nv.${row.stats.level || 1} · streak ${row.stats.streak_current || 0}</div>
                 </div>
@@ -1534,7 +1881,7 @@
             const row = document.createElement('div');
             row.className = 'row-item';
             row.innerHTML = `
-                <span class="cat-icon" style="background:${(mem && mem.color) || '#78d68c'}">${iconHTML((mem && mem.icon) || 'user', 22)}</span>
+                ${memberAvatarHTML(mem, 22)}
                 <div class="name">${escapeHTML(m.title)}
                     <div class="sub">${escapeHTML((mem && mem.name) || '—')} · ${m.status} · +${m.xp_reward || 0} XP</div>
                 </div>
@@ -1715,7 +2062,7 @@
             row.className = 'split-row' + (s.checked ? ' checked' : '');
             const inputDisabled = f.splitMode !== 'percent' ? 'disabled' : '';
             row.innerHTML = `
-                <span class="cat-icon" style="background:${m.color || '#78d68c'};width:32px;height:32px">${iconHTML(m.icon || 'user', 18)}</span>
+                ${memberAvatarHTML(m, 18, { sm: true })}
                 <div>
                     <div class="name">${escapeHTML(m.name)}</div>
                     <div class="muted" style="font-size:12px">
@@ -1841,7 +2188,7 @@
             row.className = 'picker-row' + (state.bankForm.memberId === m.id ? ' selected' : '');
             row.innerHTML = `
                 <span class="radio-dot"></span>
-                <span class="cat-icon sm" style="background:${m.color || '#78d68c'}">${iconHTML(m.icon || 'user', 18)}</span>
+                ${memberAvatarHTML(m, 18, { sm: true })}
                 <div><div class="name">${escapeHTML(m.name)}</div><div class="meta">${kindLabel(m.kind || 'adult')}</div></div>
                 <div></div>`;
             row.addEventListener('click', () => {
@@ -1903,7 +2250,7 @@
             row.className = 'picker-row';
             const bal = FinDB.tx.balance(m.id, {});
             row.innerHTML = `
-                <span class="cat-icon sm" style="background:${m.color || '#78d68c'}">${iconHTML(m.icon || 'user', 18)}</span>
+                ${memberAvatarHTML(m, 18, { sm: true })}
                 <div>
                     <div class="name">${escapeHTML(m.name)} <span class="kind-badge">${kindLabel(m.kind || 'adult')}</span></div>
                     <div class="meta">${fmtBRL(bal)}</div>
@@ -1934,6 +2281,7 @@
             const m = FinDB.members.list().find(x => x.id === id);
             if (!m) return;
             mem.id = m.id; mem.name = m.name; mem.icon = m.icon || 'user'; mem.color = m.color || '#78d68c';
+            mem.avatar = isAvatarDataUrl(m.avatar) ? m.avatar : null;
             mem.kind = m.kind || 'adult';
             mem.allowanceAmount = m.allowance_amount;
             mem.allowanceDay = m.allowance_day;
@@ -1941,6 +2289,7 @@
             $('#btn-member-delete').hidden = false;
         } else {
             mem.id = null; mem.name = ''; mem.icon = 'user'; mem.color = '#78d68c';
+            mem.avatar = null;
             mem.kind = 'adult'; mem.allowanceAmount = null; mem.allowanceDay = null;
             $('#member-form-title').textContent = 'Novo membro';
             $('#btn-member-delete').hidden = true;
@@ -1950,6 +2299,7 @@
         $('#member-allowance-day').value = mem.allowanceDay != null ? mem.allowanceDay : '';
         syncKindChips();
         const refresh = () => {
+            syncMemberAvatarPreview();
             renderIconGrid('#member-icon-grid', mem.icon, (k) => { mem.icon = k; refresh(); }, mem.color);
             renderColorRow('#member-color-row', mem.color, (c) => { mem.color = c; refresh(); });
         };
@@ -1964,7 +2314,9 @@
         const allowAmt = $('#member-allowance-amount').value;
         const allowDay = $('#member-allowance-day').value;
         const payload = {
-            name: mem.name, icon: mem.icon, color: mem.color, kind: mem.kind,
+            name: mem.name, icon: mem.icon, color: mem.color,
+            avatar: isAvatarDataUrl(mem.avatar) ? mem.avatar : null,
+            kind: mem.kind,
             allowanceAmount: allowAmt === '' ? null : Number(allowAmt),
             allowanceDay: allowDay === '' ? null : Number(allowDay)
         };
@@ -2044,7 +2396,7 @@
             const row = document.createElement('div');
             row.className = 'card-member-row' + (checked ? ' checked' : '');
             row.innerHTML = `
-                <span class="cat-icon" style="background:${m.color || '#78d68c'}">${iconHTML(m.icon || 'user', 18)}</span>
+                ${memberAvatarHTML(m, 18)}
                 <div class="name">${escapeHTML(m.name)}</div>
                 <span class="check">${checked ? '✓' : ''}</span>`;
             row.addEventListener('click', () => {
@@ -2332,7 +2684,7 @@
             row.dataset.pickId = m.id;
             row.innerHTML = `
                 <span class="radio-dot"></span>
-                <span class="cat-icon sm" style="background:${m.color || '#78d68c'}">${iconHTML(m.icon || 'user', 18)}</span>
+                ${memberAvatarHTML(m, 18, { sm: true })}
                 <div><div class="name">${escapeHTML(m.name)}</div></div>
                 <div class="amount">${fmtBRL(bal)}</div>`;
             list.appendChild(row);
@@ -2898,6 +3250,56 @@
             state.memForm.kind = b.dataset.kind;
             syncKindChips();
         }));
+        const avatarFile = $('#member-avatar-file');
+        const btnAvatarUpload = $('#btn-member-avatar-upload');
+        const btnAvatarFunko = $('#btn-member-avatar-funko');
+        const btnAvatarClear = $('#btn-member-avatar-clear');
+        if (btnAvatarUpload && avatarFile) {
+            btnAvatarUpload.addEventListener('click', () => avatarFile.click());
+            avatarFile.addEventListener('change', async () => {
+                const file = avatarFile.files && avatarFile.files[0];
+                avatarFile.value = '';
+                if (!file) return;
+                try {
+                    state.memForm.avatar = await compressImageFile(file, 192);
+                    syncMemberAvatarPreview();
+                    toast('Foto adicionada.');
+                } catch (e) {
+                    toast(e.message || 'Falha ao processar imagem.');
+                }
+            });
+        }
+        if (btnAvatarFunko) btnAvatarFunko.addEventListener('click', openFunkoBuilder);
+        if (btnAvatarClear) {
+            btnAvatarClear.addEventListener('click', () => {
+                state.memForm.avatar = null;
+                syncMemberAvatarPreview();
+            });
+        }
+        const funkoOptions = $('#funko-options');
+        if (funkoOptions) {
+            funkoOptions.addEventListener('click', (e) => {
+                const btn = e.target.closest('[data-funko-field]');
+                if (!btn || !state.funkoForm) return;
+                const field = btn.dataset.funkoField;
+                let value = btn.dataset.funkoValue;
+                if (field === 'skin') value = Number(value);
+                state.funkoForm[field] = value;
+                renderFunkoPreview();
+                renderFunkoOptions();
+            });
+        }
+        const btnFunkoSave = $('#btn-funko-save');
+        if (btnFunkoSave) btnFunkoSave.addEventListener('click', applyFunkoSelection);
+        const drawerAv = $('#drawer-avatar');
+        if (drawerAv) {
+            drawerAv.addEventListener('click', () => {
+                const mid = drawerAv.dataset.memberId;
+                closeDrawer();
+                if (mid) openMemberForm(mid, 'accounts');
+                else openMembersSheet();
+            });
+        }
         const openPlay = () => { showScreen('family-play'); renderFamilyPlay(); };
         const hudBtn = $('#btn-open-family-play');
         if (hudBtn) hudBtn.addEventListener('click', openPlay);

@@ -373,12 +373,12 @@
         ====================== -->
         <aside id="drawer" class="drawer" aria-hidden="true">
             <div class="drawer-head">
-                <div class="drawer-avatar">
+                <button type="button" class="drawer-avatar" id="drawer-avatar" aria-label="Editar avatar">
                     <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="8" r="4"/></svg>
-                </div>
+                </button>
                 <div>
                     <div class="drawer-title" id="drawer-family-name">FIN</div>
-                    <div class="drawer-sub">Gestão financeira familiar</div>
+                    <div class="drawer-sub" id="drawer-user-label">Gestão financeira familiar</div>
                 </div>
             </div>
             <nav class="drawer-nav">
@@ -640,6 +640,20 @@
             </div>
 
             <div class="field">
+                <div class="field-label">Avatar</div>
+                <div class="avatar-editor">
+                    <div class="avatar-preview" id="member-avatar-preview" aria-hidden="true"></div>
+                    <div class="avatar-actions">
+                        <button type="button" class="btn-chip" id="btn-member-avatar-funko">Criar avatar</button>
+                        <button type="button" class="btn-chip ghost" id="btn-member-avatar-upload">Foto</button>
+                        <button type="button" class="btn-chip ghost" id="btn-member-avatar-clear" hidden>Remover</button>
+                    </div>
+                    <input type="file" id="member-avatar-file" accept="image/*" hidden />
+                </div>
+                <div class="muted small" style="margin-top:6px">Avatar estilo Funko (cabelo, roupa, acessório) ou foto.</div>
+            </div>
+
+            <div class="field">
                 <div class="field-label">Perfil na família</div>
                 <div class="kind-row" id="member-kind-row">
                     <button type="button" class="kind-chip active" data-kind="adult">Adulto</button>
@@ -656,7 +670,7 @@
                 </div>
             </div>
 
-            <div class="field-label section-title">Ícone</div>
+            <div class="field-label section-title">Ícone (se sem foto)</div>
             <div class="cat-grid scroll" id="member-icon-grid"></div>
 
             <div class="field-label section-title">Cor</div>
@@ -839,6 +853,22 @@
             <div class="sheet-actions">
                 <button class="btn-text" data-close-sheet="sheet-tx-date">CANCELAR</button>
                 <button class="btn-text primary" id="btn-cal-today">HOJE</button>
+            </div>
+        </div>
+
+        <!-- =====================
+             FUNKO AVATAR BUILDER
+        ====================== -->
+        <div id="sheet-funko" class="sheet tall" aria-hidden="true">
+            <div class="sheet-handle"></div>
+            <h2 class="sheet-title">Criar avatar</h2>
+            <div class="funko-stage">
+                <div class="funko-preview" id="funko-preview" aria-live="polite"></div>
+            </div>
+            <div class="funko-options scroll" id="funko-options"></div>
+            <div class="sheet-actions">
+                <button class="btn-text" data-close-sheet="sheet-funko">CANCELAR</button>
+                <button class="btn-text primary" id="btn-funko-save">USAR AVATAR</button>
             </div>
         </div>
 
