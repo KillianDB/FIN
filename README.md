@@ -9,6 +9,7 @@ PWA de gestão financeira familiar com:
 - **Sync com Turso** (libSQL distribuído) para que todos os membros da família vejam os mesmos dados em qualquer dispositivo.
 - Conflict resolution: **last-write-wins** por `updated_at`, com soft-delete.
 - Funcionalidades clássicas: despesas, renda, categorias, transferências, divisão de despesas (igual ou %), filtros por membro/data/etiqueta.
+- **Gamificação familiar:** perfil do membro (`adult` / `teen` / `child` — membros já existentes fazem backfill para `adult`), streak, XP/FinCoins, placar semanal, recompensas cosméticas, metas, missões e desafio coop.
 
 ## Stack
 

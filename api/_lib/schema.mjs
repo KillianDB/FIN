@@ -3,7 +3,7 @@
  * Tabelas globais: users, sessions, magic_links, families, family_members, invites
  * Tabelas de dados (com family_id, updated_at, deleted_at para sync):
  *   members, categories, transactions, transaction_splits, tags, transaction_tags,
- *   transfers, credit_cards
+ *   transfers, credit_cards, + gamificação (stats, xp, badges, rewards, goals, missions, challenges)
  */
 
 export const SCHEMA = `
@@ -80,14 +80,18 @@ CREATE INDEX IF NOT EXISTS idx_invites_email  ON invites(email);
 -- ===== Dados por familia (com family_id, updated_at e deleted_at p/ sync LWW) =====
 
 CREATE TABLE IF NOT EXISTS members (
-    id          TEXT PRIMARY KEY,
-    family_id   TEXT NOT NULL,
-    name        TEXT NOT NULL,
-    icon        TEXT,
-    color       TEXT,
-    created_at  INTEGER NOT NULL,
-    updated_at  INTEGER NOT NULL,
-    deleted_at  INTEGER,
+    id                TEXT PRIMARY KEY,
+    family_id         TEXT NOT NULL,
+    name              TEXT NOT NULL,
+    icon              TEXT,
+    color             TEXT,
+    kind              TEXT NOT NULL DEFAULT 'adult', -- adult | teen | child
+    login_enabled     INTEGER NOT NULL DEFAULT 1,
+    allowance_amount  REAL,
+    allowance_day     INTEGER,
+    created_at        INTEGER NOT NULL,
+    updated_at        INTEGER NOT NULL,
+    deleted_at        INTEGER,
     FOREIGN KEY (family_id) REFERENCES families(id)
 );
 CREATE INDEX IF NOT EXISTS idx_members_family ON members(family_id, updated_at);
@@ -122,6 +126,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     installment_number   INTEGER,
     installment_count    INTEGER,
     purchase_date        TEXT,
+    created_by_user_id   TEXT,
     created_at           INTEGER NOT NULL,
     updated_at           INTEGER NOT NULL,
     deleted_at           INTEGER,
@@ -194,22 +199,246 @@ CREATE TABLE IF NOT EXISTS transfers (
     FOREIGN KEY (family_id) REFERENCES families(id)
 );
 CREATE INDEX IF NOT EXISTS idx_transfers_family ON transfers(family_id, updated_at);
+
+-- ===== Gamificação =====
+
+CREATE TABLE IF NOT EXISTS family_settings (
+    id                  TEXT PRIMARY KEY,
+    family_id           TEXT NOT NULL,
+    gamification_mode   TEXT NOT NULL DEFAULT 'coop_board', -- coop_only | coop_board
+    mascot_stage        INTEGER NOT NULL DEFAULT 0,
+    updated_at          INTEGER NOT NULL,
+    deleted_at          INTEGER,
+    FOREIGN KEY (family_id) REFERENCES families(id)
+);
+CREATE INDEX IF NOT EXISTS idx_fset_family ON family_settings(family_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS member_stats (
+    id              TEXT PRIMARY KEY,
+    family_id       TEXT NOT NULL,
+    member_id       TEXT NOT NULL,
+    xp              INTEGER NOT NULL DEFAULT 0,
+    level           INTEGER NOT NULL DEFAULT 1,
+    coins           INTEGER NOT NULL DEFAULT 0,
+    streak_current  INTEGER NOT NULL DEFAULT 0,
+    streak_best     INTEGER NOT NULL DEFAULT 0,
+    week_points     INTEGER NOT NULL DEFAULT 0,
+    week_key        TEXT,
+    updated_at      INTEGER NOT NULL,
+    deleted_at      INTEGER,
+    FOREIGN KEY (family_id) REFERENCES families(id)
+);
+CREATE INDEX IF NOT EXISTS idx_mstats_family ON member_stats(family_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_mstats_member ON member_stats(member_id);
+
+CREATE TABLE IF NOT EXISTS xp_events (
+    id          TEXT PRIMARY KEY,
+    family_id   TEXT NOT NULL,
+    member_id   TEXT NOT NULL,
+    source      TEXT NOT NULL,
+    ref_id      TEXT,
+    points      INTEGER NOT NULL DEFAULT 0,
+    coins       INTEGER NOT NULL DEFAULT 0,
+    date        TEXT NOT NULL,
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL,
+    deleted_at  INTEGER,
+    FOREIGN KEY (family_id) REFERENCES families(id)
+);
+CREATE INDEX IF NOT EXISTS idx_xpe_family ON xp_events(family_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_xpe_dedup ON xp_events(family_id, member_id, source, ref_id);
+
+CREATE TABLE IF NOT EXISTS badges (
+    id          TEXT PRIMARY KEY,
+    family_id   TEXT NOT NULL,
+    code        TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    icon        TEXT,
+    rule_hint   TEXT,
+    updated_at  INTEGER NOT NULL,
+    deleted_at  INTEGER,
+    FOREIGN KEY (family_id) REFERENCES families(id)
+);
+CREATE INDEX IF NOT EXISTS idx_badges_family ON badges(family_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS member_badges (
+    id          TEXT PRIMARY KEY,
+    family_id   TEXT NOT NULL,
+    member_id   TEXT NOT NULL,
+    badge_code  TEXT NOT NULL,
+    earned_at   INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL,
+    deleted_at  INTEGER,
+    FOREIGN KEY (family_id) REFERENCES families(id)
+);
+CREATE INDEX IF NOT EXISTS idx_mbadges_family ON member_badges(family_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS reward_catalog (
+    id           TEXT PRIMARY KEY,
+    family_id    TEXT NOT NULL,
+    code         TEXT NOT NULL,
+    kind         TEXT NOT NULL, -- frame | title | accent | mascot_acc | goal_skin | celebration | sticker
+    title        TEXT NOT NULL,
+    cost_coins   INTEGER NOT NULL DEFAULT 0,
+    min_level    INTEGER NOT NULL DEFAULT 1,
+    unlock_rule  TEXT,
+    payload      TEXT,
+    sort_order   INTEGER DEFAULT 0,
+    updated_at   INTEGER NOT NULL,
+    deleted_at   INTEGER,
+    FOREIGN KEY (family_id) REFERENCES families(id)
+);
+CREATE INDEX IF NOT EXISTS idx_rewards_family ON reward_catalog(family_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS member_inventory (
+    id           TEXT PRIMARY KEY,
+    family_id    TEXT NOT NULL,
+    member_id    TEXT NOT NULL,
+    reward_code  TEXT NOT NULL,
+    source       TEXT NOT NULL DEFAULT 'shop', -- shop | badge | gift | challenge
+    acquired_at  INTEGER NOT NULL,
+    updated_at   INTEGER NOT NULL,
+    deleted_at   INTEGER,
+    FOREIGN KEY (family_id) REFERENCES families(id)
+);
+CREATE INDEX IF NOT EXISTS idx_inv_family ON member_inventory(family_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS member_loadout (
+    id           TEXT PRIMARY KEY,
+    family_id    TEXT NOT NULL,
+    member_id    TEXT NOT NULL,
+    slot         TEXT NOT NULL, -- avatar_frame | title | accent | mascot | goal_skin | celebration
+    reward_code  TEXT,
+    updated_at   INTEGER NOT NULL,
+    deleted_at   INTEGER,
+    FOREIGN KEY (family_id) REFERENCES families(id)
+);
+CREATE INDEX IF NOT EXISTS idx_loadout_family ON member_loadout(family_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS goals (
+    id              TEXT PRIMARY KEY,
+    family_id       TEXT NOT NULL,
+    title           TEXT NOT NULL,
+    target_amount   REAL NOT NULL,
+    current_amount  REAL NOT NULL DEFAULT 0,
+    member_id       TEXT,
+    deadline        TEXT,
+    status          TEXT NOT NULL DEFAULT 'open', -- open | done | archived
+    created_at      INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL,
+    deleted_at      INTEGER,
+    FOREIGN KEY (family_id) REFERENCES families(id)
+);
+CREATE INDEX IF NOT EXISTS idx_goals_family ON goals(family_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS goal_contributions (
+    id              TEXT PRIMARY KEY,
+    family_id       TEXT NOT NULL,
+    goal_id         TEXT NOT NULL,
+    member_id       TEXT,
+    amount          REAL NOT NULL,
+    date            TEXT NOT NULL,
+    comment         TEXT,
+    transfer_id     TEXT,
+    created_at      INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL,
+    deleted_at      INTEGER,
+    FOREIGN KEY (family_id) REFERENCES families(id)
+);
+CREATE INDEX IF NOT EXISTS idx_gcontrib_family ON goal_contributions(family_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS missions (
+    id                  TEXT PRIMARY KEY,
+    family_id           TEXT NOT NULL,
+    title               TEXT NOT NULL,
+    description         TEXT,
+    xp_reward           INTEGER NOT NULL DEFAULT 15,
+    coins_reward        INTEGER NOT NULL DEFAULT 5,
+    money_reward        REAL,
+    reward_code         TEXT,
+    assigned_member_id  TEXT NOT NULL,
+    created_by_user_id  TEXT,
+    status              TEXT NOT NULL DEFAULT 'open', -- open | done_pending | approved | rejected
+    due_date            TEXT,
+    created_at          INTEGER NOT NULL,
+    updated_at          INTEGER NOT NULL,
+    deleted_at          INTEGER,
+    FOREIGN KEY (family_id) REFERENCES families(id)
+);
+CREATE INDEX IF NOT EXISTS idx_missions_family ON missions(family_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS family_challenges (
+    id              TEXT PRIMARY KEY,
+    family_id       TEXT NOT NULL,
+    code            TEXT NOT NULL,
+    title           TEXT NOT NULL,
+    description     TEXT,
+    target_value    INTEGER NOT NULL DEFAULT 7,
+    progress_value  INTEGER NOT NULL DEFAULT 0,
+    status          TEXT NOT NULL DEFAULT 'active', -- active | completed | archived
+    starts_on       TEXT,
+    ends_on         TEXT,
+    reward_code     TEXT,
+    created_at      INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL,
+    deleted_at      INTEGER,
+    FOREIGN KEY (family_id) REFERENCES families(id)
+);
+CREATE INDEX IF NOT EXISTS idx_fchal_family ON family_challenges(family_id, updated_at);
 `;
 
 /** Lista das tabelas de dados sincronizaveis e suas colunas (para o sync). */
 export const SYNC_TABLES = {
-    members: ['id','family_id','name','icon','color','created_at','updated_at','deleted_at'],
+    members: [
+        'id','family_id','name','icon','color','kind','login_enabled','allowance_amount','allowance_day',
+        'created_at','updated_at','deleted_at'
+    ],
     categories: ['id','family_id','name','type','icon','color','budget','sort_order','created_at','updated_at','deleted_at'],
     transactions: [
         'id','family_id','type','amount','payer_id','category_id','date','comment',
         'credit_card_id','installment_group_id','installment_number','installment_count','purchase_date',
+        'created_by_user_id',
         'created_at','updated_at','deleted_at'
     ],
     transaction_splits: ['id','family_id','transaction_id','member_id','share','percent','updated_at','deleted_at'],
     tags: ['id','family_id','name','updated_at','deleted_at'],
     transaction_tags: ['id','family_id','transaction_id','tag_id','updated_at','deleted_at'],
     transfers: ['id','family_id','from_member_id','to_member_id','amount','date','comment','created_at','updated_at','deleted_at'],
-    credit_cards: ['id','family_id','name','due_day','closing_day','color','icon','created_at','updated_at','deleted_at']
+    credit_cards: ['id','family_id','name','due_day','closing_day','color','icon','created_at','updated_at','deleted_at'],
+    family_settings: ['id','family_id','gamification_mode','mascot_stage','updated_at','deleted_at'],
+    member_stats: [
+        'id','family_id','member_id','xp','level','coins','streak_current','streak_best','week_points','week_key',
+        'updated_at','deleted_at'
+    ],
+    xp_events: [
+        'id','family_id','member_id','source','ref_id','points','coins','date','created_at','updated_at','deleted_at'
+    ],
+    badges: ['id','family_id','code','title','icon','rule_hint','updated_at','deleted_at'],
+    member_badges: ['id','family_id','member_id','badge_code','earned_at','updated_at','deleted_at'],
+    reward_catalog: [
+        'id','family_id','code','kind','title','cost_coins','min_level','unlock_rule','payload','sort_order',
+        'updated_at','deleted_at'
+    ],
+    member_inventory: [
+        'id','family_id','member_id','reward_code','source','acquired_at','updated_at','deleted_at'
+    ],
+    member_loadout: ['id','family_id','member_id','slot','reward_code','updated_at','deleted_at'],
+    goals: [
+        'id','family_id','title','target_amount','current_amount','member_id','deadline','status',
+        'created_at','updated_at','deleted_at'
+    ],
+    goal_contributions: [
+        'id','family_id','goal_id','member_id','amount','date','comment','transfer_id',
+        'created_at','updated_at','deleted_at'
+    ],
+    missions: [
+        'id','family_id','title','description','xp_reward','coins_reward','money_reward','reward_code',
+        'assigned_member_id','created_by_user_id','status','due_date','created_at','updated_at','deleted_at'
+    ],
+    family_challenges: [
+        'id','family_id','code','title','description','target_value','progress_value','status',
+        'starts_on','ends_on','reward_code','created_at','updated_at','deleted_at'
+    ]
 };
 
 /** Colunas novas em tabelas ja existentes (migrate.mjs aplica via ALTER se faltarem). */
@@ -218,11 +447,25 @@ export const SCHEMA_ALTERS = [
     { table: 'transactions', column: 'installment_group_id', ddl: 'TEXT' },
     { table: 'transactions', column: 'installment_number',   ddl: 'INTEGER' },
     { table: 'transactions', column: 'installment_count',    ddl: 'INTEGER' },
-    { table: 'transactions', column: 'purchase_date',        ddl: 'TEXT' }
+    { table: 'transactions', column: 'purchase_date',        ddl: 'TEXT' },
+    { table: 'transactions', column: 'created_by_user_id',   ddl: 'TEXT' },
+    { table: 'members',      column: 'kind',                ddl: "TEXT NOT NULL DEFAULT 'adult'" },
+    { table: 'members',      column: 'login_enabled',       ddl: 'INTEGER NOT NULL DEFAULT 1' },
+    { table: 'members',      column: 'allowance_amount',    ddl: 'REAL' },
+    { table: 'members',      column: 'allowance_day',       ddl: 'INTEGER' }
 ];
 
 /** Indices que dependem de colunas adicionadas via ALTER — rodam depois dos ALTERs. */
 export const SCHEMA_POST_INDEXES = [
     'CREATE INDEX IF NOT EXISTS idx_tx_card ON transactions(credit_card_id)',
     'CREATE INDEX IF NOT EXISTS idx_tx_install_grp ON transactions(installment_group_id)'
+];
+
+/**
+ * Backfills idempotentes apos ALTER/CREATE.
+ * Membros existentes sem kind (ou kind vazio) viram adulto.
+ */
+export const SCHEMA_BACKFILLS = [
+    `UPDATE members SET kind = 'adult' WHERE kind IS NULL OR TRIM(kind) = ''`,
+    `UPDATE members SET login_enabled = 1 WHERE login_enabled IS NULL`
 ];

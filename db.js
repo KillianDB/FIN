@@ -63,14 +63,18 @@
             value TEXT
         );
         CREATE TABLE IF NOT EXISTS members (
-            id         TEXT PRIMARY KEY,
-            family_id  TEXT NOT NULL,
-            name       TEXT NOT NULL,
-            icon       TEXT,
-            color      TEXT,
-            created_at INTEGER NOT NULL,
-            updated_at INTEGER NOT NULL,
-            deleted_at INTEGER
+            id                TEXT PRIMARY KEY,
+            family_id         TEXT NOT NULL,
+            name              TEXT NOT NULL,
+            icon              TEXT,
+            color             TEXT,
+            kind              TEXT NOT NULL DEFAULT 'adult',
+            login_enabled     INTEGER NOT NULL DEFAULT 1,
+            allowance_amount  REAL,
+            allowance_day     INTEGER,
+            created_at        INTEGER NOT NULL,
+            updated_at        INTEGER NOT NULL,
+            deleted_at        INTEGER
         );
         CREATE TABLE IF NOT EXISTS categories (
             id         TEXT PRIMARY KEY,
@@ -99,6 +103,7 @@
             installment_number   INTEGER,
             installment_count    INTEGER,
             purchase_date        TEXT,
+            created_by_user_id   TEXT,
             created_at           INTEGER NOT NULL,
             updated_at           INTEGER NOT NULL,
             deleted_at           INTEGER
@@ -154,6 +159,152 @@
             updated_at      INTEGER NOT NULL,
             deleted_at      INTEGER
         );
+        CREATE TABLE IF NOT EXISTS family_settings (
+            id                TEXT PRIMARY KEY,
+            family_id         TEXT NOT NULL,
+            gamification_mode TEXT NOT NULL DEFAULT 'coop_board',
+            mascot_stage      INTEGER NOT NULL DEFAULT 0,
+            updated_at        INTEGER NOT NULL,
+            deleted_at        INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS member_stats (
+            id             TEXT PRIMARY KEY,
+            family_id      TEXT NOT NULL,
+            member_id      TEXT NOT NULL,
+            xp             INTEGER NOT NULL DEFAULT 0,
+            level          INTEGER NOT NULL DEFAULT 1,
+            coins          INTEGER NOT NULL DEFAULT 0,
+            streak_current INTEGER NOT NULL DEFAULT 0,
+            streak_best    INTEGER NOT NULL DEFAULT 0,
+            week_points    INTEGER NOT NULL DEFAULT 0,
+            week_key       TEXT,
+            updated_at     INTEGER NOT NULL,
+            deleted_at     INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS xp_events (
+            id         TEXT PRIMARY KEY,
+            family_id  TEXT NOT NULL,
+            member_id  TEXT NOT NULL,
+            source     TEXT NOT NULL,
+            ref_id     TEXT,
+            points     INTEGER NOT NULL DEFAULT 0,
+            coins      INTEGER NOT NULL DEFAULT 0,
+            date       TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            deleted_at INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS badges (
+            id         TEXT PRIMARY KEY,
+            family_id  TEXT NOT NULL,
+            code       TEXT NOT NULL,
+            title      TEXT NOT NULL,
+            icon       TEXT,
+            rule_hint  TEXT,
+            updated_at INTEGER NOT NULL,
+            deleted_at INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS member_badges (
+            id         TEXT PRIMARY KEY,
+            family_id  TEXT NOT NULL,
+            member_id  TEXT NOT NULL,
+            badge_code TEXT NOT NULL,
+            earned_at  INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            deleted_at INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS reward_catalog (
+            id          TEXT PRIMARY KEY,
+            family_id   TEXT NOT NULL,
+            code        TEXT NOT NULL,
+            kind        TEXT NOT NULL,
+            title       TEXT NOT NULL,
+            cost_coins  INTEGER NOT NULL DEFAULT 0,
+            min_level   INTEGER NOT NULL DEFAULT 1,
+            unlock_rule TEXT,
+            payload     TEXT,
+            sort_order  INTEGER DEFAULT 0,
+            updated_at  INTEGER NOT NULL,
+            deleted_at  INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS member_inventory (
+            id          TEXT PRIMARY KEY,
+            family_id   TEXT NOT NULL,
+            member_id   TEXT NOT NULL,
+            reward_code TEXT NOT NULL,
+            source      TEXT NOT NULL DEFAULT 'shop',
+            acquired_at INTEGER NOT NULL,
+            updated_at  INTEGER NOT NULL,
+            deleted_at  INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS member_loadout (
+            id          TEXT PRIMARY KEY,
+            family_id   TEXT NOT NULL,
+            member_id   TEXT NOT NULL,
+            slot        TEXT NOT NULL,
+            reward_code TEXT,
+            updated_at  INTEGER NOT NULL,
+            deleted_at  INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS goals (
+            id             TEXT PRIMARY KEY,
+            family_id      TEXT NOT NULL,
+            title          TEXT NOT NULL,
+            target_amount  REAL NOT NULL,
+            current_amount REAL NOT NULL DEFAULT 0,
+            member_id      TEXT,
+            deadline       TEXT,
+            status         TEXT NOT NULL DEFAULT 'open',
+            created_at     INTEGER NOT NULL,
+            updated_at     INTEGER NOT NULL,
+            deleted_at     INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS goal_contributions (
+            id          TEXT PRIMARY KEY,
+            family_id   TEXT NOT NULL,
+            goal_id     TEXT NOT NULL,
+            member_id   TEXT,
+            amount      REAL NOT NULL,
+            date        TEXT NOT NULL,
+            comment     TEXT,
+            transfer_id TEXT,
+            created_at  INTEGER NOT NULL,
+            updated_at  INTEGER NOT NULL,
+            deleted_at  INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS missions (
+            id                 TEXT PRIMARY KEY,
+            family_id          TEXT NOT NULL,
+            title              TEXT NOT NULL,
+            description        TEXT,
+            xp_reward          INTEGER NOT NULL DEFAULT 15,
+            coins_reward       INTEGER NOT NULL DEFAULT 5,
+            money_reward       REAL,
+            reward_code        TEXT,
+            assigned_member_id TEXT NOT NULL,
+            created_by_user_id TEXT,
+            status             TEXT NOT NULL DEFAULT 'open',
+            due_date           TEXT,
+            created_at         INTEGER NOT NULL,
+            updated_at         INTEGER NOT NULL,
+            deleted_at         INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS family_challenges (
+            id             TEXT PRIMARY KEY,
+            family_id      TEXT NOT NULL,
+            code           TEXT NOT NULL,
+            title          TEXT NOT NULL,
+            description    TEXT,
+            target_value   INTEGER NOT NULL DEFAULT 7,
+            progress_value INTEGER NOT NULL DEFAULT 0,
+            status         TEXT NOT NULL DEFAULT 'active',
+            starts_on      TEXT,
+            ends_on        TEXT,
+            reward_code    TEXT,
+            created_at     INTEGER NOT NULL,
+            updated_at     INTEGER NOT NULL,
+            deleted_at     INTEGER
+        );
         CREATE INDEX IF NOT EXISTS idx_tx_date     ON transactions(date);
         CREATE INDEX IF NOT EXISTS idx_tx_payer    ON transactions(payer_id);
         CREATE INDEX IF NOT EXISTS idx_tx_category ON transactions(category_id);
@@ -167,26 +318,101 @@
 
     // Tabelas e colunas usadas no sync (precisam casar com api/_lib/schema.mjs SYNC_TABLES)
     const SYNC_TABLES = {
-        members: ['id','family_id','name','icon','color','created_at','updated_at','deleted_at'],
+        members: [
+            'id','family_id','name','icon','color','kind','login_enabled','allowance_amount','allowance_day',
+            'created_at','updated_at','deleted_at'
+        ],
         categories: ['id','family_id','name','type','icon','color','budget','sort_order','created_at','updated_at','deleted_at'],
         transactions: [
             'id','family_id','type','amount','payer_id','category_id','date','comment',
             'credit_card_id','installment_group_id','installment_number','installment_count','purchase_date',
+            'created_by_user_id',
             'created_at','updated_at','deleted_at'
         ],
         transaction_splits: ['id','family_id','transaction_id','member_id','share','percent','updated_at','deleted_at'],
         tags: ['id','family_id','name','updated_at','deleted_at'],
         transaction_tags: ['id','family_id','transaction_id','tag_id','updated_at','deleted_at'],
         transfers: ['id','family_id','from_member_id','to_member_id','amount','date','comment','created_at','updated_at','deleted_at'],
-        credit_cards: ['id','family_id','name','due_day','closing_day','color','icon','created_at','updated_at','deleted_at']
+        credit_cards: ['id','family_id','name','due_day','closing_day','color','icon','created_at','updated_at','deleted_at'],
+        family_settings: ['id','family_id','gamification_mode','mascot_stage','updated_at','deleted_at'],
+        member_stats: [
+            'id','family_id','member_id','xp','level','coins','streak_current','streak_best','week_points','week_key',
+            'updated_at','deleted_at'
+        ],
+        xp_events: [
+            'id','family_id','member_id','source','ref_id','points','coins','date','created_at','updated_at','deleted_at'
+        ],
+        badges: ['id','family_id','code','title','icon','rule_hint','updated_at','deleted_at'],
+        member_badges: ['id','family_id','member_id','badge_code','earned_at','updated_at','deleted_at'],
+        reward_catalog: [
+            'id','family_id','code','kind','title','cost_coins','min_level','unlock_rule','payload','sort_order',
+            'updated_at','deleted_at'
+        ],
+        member_inventory: [
+            'id','family_id','member_id','reward_code','source','acquired_at','updated_at','deleted_at'
+        ],
+        member_loadout: ['id','family_id','member_id','slot','reward_code','updated_at','deleted_at'],
+        goals: [
+            'id','family_id','title','target_amount','current_amount','member_id','deadline','status',
+            'created_at','updated_at','deleted_at'
+        ],
+        goal_contributions: [
+            'id','family_id','goal_id','member_id','amount','date','comment','transfer_id',
+            'created_at','updated_at','deleted_at'
+        ],
+        missions: [
+            'id','family_id','title','description','xp_reward','coins_reward','money_reward','reward_code',
+            'assigned_member_id','created_by_user_id','status','due_date','created_at','updated_at','deleted_at'
+        ],
+        family_challenges: [
+            'id','family_id','code','title','description','target_value','progress_value','status',
+            'starts_on','ends_on','reward_code','created_at','updated_at','deleted_at'
+        ]
     };
 
-    const TX_EXTRA_COLUMNS = [
-        ['credit_card_id', 'TEXT'],
-        ['installment_group_id', 'TEXT'],
-        ['installment_number', 'INTEGER'],
-        ['installment_count', 'INTEGER'],
-        ['purchase_date', 'TEXT']
+    const EXTRA_COLUMNS = {
+        transactions: [
+            ['credit_card_id', 'TEXT'],
+            ['installment_group_id', 'TEXT'],
+            ['installment_number', 'INTEGER'],
+            ['installment_count', 'INTEGER'],
+            ['purchase_date', 'TEXT'],
+            ['created_by_user_id', 'TEXT']
+        ],
+        members: [
+            ['kind', "TEXT NOT NULL DEFAULT 'adult'"],
+            ['login_enabled', 'INTEGER NOT NULL DEFAULT 1'],
+            ['allowance_amount', 'REAL'],
+            ['allowance_day', 'INTEGER']
+        ]
+    };
+
+    const DEFAULT_BADGES = [
+        { code: 'first_tx', title: 'Primeiro passo', icon: 'star', rule_hint: 'Registrou a 1a transacao' },
+        { code: 'streak_7', title: 'Semana firme', icon: 'fire', rule_hint: '7 dias seguidos registrando' },
+        { code: 'budget_hero', title: 'No azul', icon: 'shield', rule_hint: 'Ficou sob orcamento' },
+        { code: 'goal_50', title: 'Meio caminho', icon: 'flag', rule_hint: 'Meta em 50%' },
+        { code: 'goal_done', title: 'Meta batida', icon: 'trophy', rule_hint: 'Concluiu uma meta' },
+        { code: 'mission_ace', title: 'Missao cumprida', icon: 'check', rule_hint: 'Missao aprovada' },
+        { code: 'family_day', title: 'Dia em familia', icon: 'users', rule_hint: 'Todos registraram no dia' },
+        { code: 'setup_complete', title: 'Casa pronta', icon: 'home', rule_hint: 'Onboarding completo' }
+    ];
+
+    const DEFAULT_REWARDS = [
+        { code: 'frame_streak', kind: 'frame', title: 'Moldura Streak', cost_coins: 40, min_level: 1, payload: '{"css":"frame-streak"}', sort_order: 1 },
+        { code: 'frame_blue', kind: 'frame', title: 'Moldura Azul', cost_coins: 60, min_level: 2, payload: '{"css":"frame-blue"}', sort_order: 2 },
+        { code: 'title_guardian', kind: 'title', title: 'Guardiao do mes', cost_coins: 80, min_level: 2, payload: '{"label":"Guardiao do mes"}', sort_order: 3 },
+        { code: 'title_ant', kind: 'title', title: 'Formiga', cost_coins: 50, min_level: 1, payload: '{"label":"Formiga"}', sort_order: 4 },
+        { code: 'title_star', kind: 'title', title: 'Estrela da missao', cost_coins: 70, min_level: 2, payload: '{"label":"Estrela da missao"}', sort_order: 5 },
+        { code: 'accent_teal', kind: 'accent', title: 'Destaque teal', cost_coins: 30, min_level: 1, payload: '{"color":"#489e9e"}', sort_order: 6 },
+        { code: 'accent_orange', kind: 'accent', title: 'Destaque laranja', cost_coins: 30, min_level: 1, payload: '{"color":"#ffad60"}', sort_order: 7 },
+        { code: 'goal_pig', kind: 'goal_skin', title: 'Meta porquinho', cost_coins: 55, min_level: 1, payload: '{"skin":"pig"}', sort_order: 8 },
+        { code: 'goal_rocket', kind: 'goal_skin', title: 'Meta foguete', cost_coins: 75, min_level: 3, payload: '{"skin":"rocket"}', sort_order: 9 },
+        { code: 'cele_stars', kind: 'celebration', title: 'Celebracao estrelas', cost_coins: 45, min_level: 1, payload: '{"fx":"stars"}', sort_order: 10 },
+        { code: 'cele_coins', kind: 'celebration', title: 'Celebracao moedas', cost_coins: 45, min_level: 1, payload: '{"fx":"coins"}', sort_order: 11 },
+        { code: 'mascot_hat', kind: 'mascot_acc', title: 'Chapeu do mascote', cost_coins: 0, min_level: 1, unlock_rule: 'challenge', payload: '{"acc":"hat"}', sort_order: 12 },
+        { code: 'sticker_split', kind: 'sticker', title: 'Figurinha Split', cost_coins: 25, min_level: 1, payload: '{"sticker":"split"}', sort_order: 13 },
+        { code: 'sticker_budget', kind: 'sticker', title: 'Figurinha Orcamento', cost_coins: 25, min_level: 1, payload: '{"sticker":"budget"}', sort_order: 14 }
     ];
 
     // -------- Default seeds (categorias iniciais para familias novas) ----------
@@ -295,6 +521,7 @@
         _db.run(SCHEMA_SQL);
         ensureSchemaColumns();
         ensurePostIndexes();
+        backfillMemberKinds();
         await setCurrentFamilyId(serverId);
         await upsertFamily({ id: serverId, name: (opts && opts.name) || 'Familia', role: opts && opts.role });
         return { seedDefaults: _seedDefaults };
@@ -303,11 +530,24 @@
     /** Adiciona colunas novas em tabelas antigas (SQLite nao altera via CREATE IF NOT EXISTS). */
     function ensureSchemaColumns() {
         if (!_db) return;
-        const existing = rows(`PRAGMA table_info(transactions)`).map(c => c.name);
-        for (const [col, typ] of TX_EXTRA_COLUMNS) {
-            if (!existing.includes(col)) {
-                run(`ALTER TABLE transactions ADD COLUMN ${col} ${typ}`);
+        for (const [table, cols] of Object.entries(EXTRA_COLUMNS)) {
+            const existing = rows(`PRAGMA table_info(${table})`).map(c => c.name);
+            for (const [col, typ] of cols) {
+                if (!existing.includes(col)) {
+                    run(`ALTER TABLE ${table} ADD COLUMN ${col} ${typ}`);
+                }
             }
+        }
+    }
+
+    /** Membros ja existentes sem kind viram adulto (backfill local). */
+    function backfillMemberKinds() {
+        if (!_db) return;
+        const cols = rows(`PRAGMA table_info(members)`).map(c => c.name);
+        if (!cols.includes('kind')) return;
+        run(`UPDATE members SET kind = 'adult' WHERE kind IS NULL OR TRIM(kind) = ''`);
+        if (cols.includes('login_enabled')) {
+            run(`UPDATE members SET login_enabled = 1 WHERE login_enabled IS NULL`);
         }
     }
 
@@ -321,6 +561,7 @@
     /** Aplica categorias padrao se a familia for nova e o pull nao trouxe nada. */
     async function seedDefaultsIfEmpty() {
         if (!_db || !_currentFamilyId) return;
+        await seedGamificationIfEmpty();
         const r = one(`SELECT COUNT(1) AS c FROM categories WHERE deleted_at IS NULL`);
         if ((r && r.c) > 0) return;
         const fid = _currentFamilyId;
@@ -391,21 +632,45 @@
     function membersList() {
         return rows(`SELECT * FROM members WHERE deleted_at IS NULL ORDER BY created_at ASC`);
     }
-    async function memberCreate({ name, icon, color }) {
+    async function memberCreate({ name, icon, color, kind, loginEnabled, allowanceAmount, allowanceDay }) {
         const id = uid(); const ts = nowMs();
+        const k = normalizeMemberKind(kind);
         run(
-            `INSERT INTO members(id,family_id,name,icon,color,created_at,updated_at) VALUES (?,?,?,?,?,?,?)`,
-            [id, fid(), name, icon || 'user', color || '#78d68c', ts, ts]
+            `INSERT INTO members(id,family_id,name,icon,color,kind,login_enabled,allowance_amount,allowance_day,created_at,updated_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+            [
+                id, fid(), name, icon || 'user', color || '#78d68c', k,
+                loginEnabled === 0 || loginEnabled === false ? 0 : 1,
+                allowanceAmount != null && allowanceAmount !== '' ? Number(allowanceAmount) : null,
+                allowanceDay != null && allowanceDay !== '' ? Number(allowanceDay) : null,
+                ts, ts
+            ]
         );
+        await ensureMemberStats(id);
         await persist();
         return one(`SELECT * FROM members WHERE id=?`, [id]);
     }
-    async function memberUpdate(id, { name, icon, color }) {
+    async function memberUpdate(id, { name, icon, color, kind, loginEnabled, allowanceAmount, allowanceDay }) {
+        const cur = one(`SELECT * FROM members WHERE id=?`, [id]);
+        const k = kind != null ? normalizeMemberKind(kind) : (cur && cur.kind) || 'adult';
+        const login = loginEnabled === undefined
+            ? (cur && cur.login_enabled != null ? cur.login_enabled : 1)
+            : (loginEnabled === 0 || loginEnabled === false ? 0 : 1);
+        const allowAmt = allowanceAmount === undefined
+            ? (cur && cur.allowance_amount)
+            : (allowanceAmount != null && allowanceAmount !== '' ? Number(allowanceAmount) : null);
+        const allowDay = allowanceDay === undefined
+            ? (cur && cur.allowance_day)
+            : (allowanceDay != null && allowanceDay !== '' ? Number(allowanceDay) : null);
         run(
-            `UPDATE members SET name=?, icon=?, color=?, updated_at=? WHERE id=?`,
-            [name, icon || 'user', color || '#78d68c', nowMs(), id]
+            `UPDATE members SET name=?, icon=?, color=?, kind=?, login_enabled=?, allowance_amount=?, allowance_day=?, updated_at=? WHERE id=?`,
+            [name, icon || 'user', color || '#78d68c', k, login, allowAmt, allowDay, nowMs(), id]
         );
         await persist();
+    }
+    function normalizeMemberKind(kind) {
+        const k = String(kind || 'adult').toLowerCase();
+        return (k === 'teen' || k === 'child' || k === 'adult') ? k : 'adult';
     }
     async function memberDelete(id) {
         const has = one(`SELECT 1 AS x FROM transactions   WHERE deleted_at IS NULL AND payer_id=? LIMIT 1`, [id])
@@ -578,21 +843,23 @@
     }
 
     async function txCreate({ type, amount, payerId, categoryId, date, comment, splits, tags,
-                              creditCardId, installmentGroupId, installmentNumber, installmentCount, purchaseDate }) {
+                              creditCardId, installmentGroupId, installmentNumber, installmentCount, purchaseDate,
+                              createdByUserId, skipGamification }) {
         if (!payerId) throw new Error('Selecione quem pagou / recebeu (obrigatorio).');
         const id = uid(); const ts = nowMs();
         run(
             `INSERT INTO transactions(
                 id,family_id,type,amount,payer_id,category_id,date,comment,
                 credit_card_id,installment_group_id,installment_number,installment_count,purchase_date,
-                created_at,updated_at
-             ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                created_by_user_id, created_at,updated_at
+             ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
             [
                 id, fid(), type, Number(amount), payerId, categoryId || null, date, comment || null,
                 creditCardId || null, installmentGroupId || null,
                 installmentNumber != null ? Number(installmentNumber) : null,
                 installmentCount != null ? Number(installmentCount) : null,
                 purchaseDate || null,
+                createdByUserId || null,
                 ts, ts
             ]
         );
@@ -605,8 +872,16 @@
             }
         }
         await _setTags(id, tags || []);
+        let game = null;
+        if (!skipGamification) {
+            game = await onTransactionCreated({
+                txId: id, payerId, date, comment, createdByUserId
+            });
+        }
         await persist();
-        return txGet(id);
+        const out = txGet(id);
+        if (out) out._game = game;
+        return out;
     }
 
     async function txUpdate(id, { type, amount, payerId, categoryId, date, comment, splits, tags,
@@ -776,7 +1051,7 @@
      */
     async function txCreateInstallments({
         amount, payerId, categoryId, purchaseDate, comment, splits, tags,
-        creditCardId, installmentCount
+        creditCardId, installmentCount, createdByUserId
     }) {
         if (!payerId) throw new Error('Selecione quem pagou (obrigatorio).');
         if (!creditCardId) throw new Error('Selecione o cartao.');
@@ -801,11 +1076,12 @@
                 `INSERT INTO transactions(
                     id,family_id,type,amount,payer_id,category_id,date,comment,
                     credit_card_id,installment_group_id,installment_number,installment_count,purchase_date,
-                    created_at,updated_at
-                 ) VALUES (?,?, 'expense', ?,?,?,?,?,?,?,?,?,?,?,?)`,
+                    created_by_user_id, created_at,updated_at
+                 ) VALUES (?,?, 'expense', ?,?,?,?,?,?,?,?,?,?,?,?,?)`,
                 [
                     id, familyId, amt, payerId, categoryId || null, dates[i], comment || null,
                     creditCardId, groupId, i + 1, count, purchaseDate,
+                    createdByUserId || null,
                     ts, ts
                 ]
             );
@@ -838,8 +1114,14 @@
             }
             created.push(id);
         }
+        let game = null;
+        if (created.length) {
+            game = await onTransactionCreated({
+                txId: created[0], payerId, date: purchaseDate, comment, createdByUserId
+            });
+        }
         await persist();
-        return { groupId, ids: created, dates, amounts };
+        return { groupId, ids: created, dates, amounts, _game: game };
     }
 
     function previewInstallments(purchaseDate, creditCardId, installmentCount, amount) {
@@ -1041,13 +1323,570 @@
         return { pull: r1, push: r2 };
     }
 
+    // ---- Gamificação ----
+    function isoToday() {
+        const d = new Date();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        return `${d.getFullYear()}-${m}-${dd}`;
+    }
+    function weekKeyFromDate(iso) {
+        const d = new Date(String(iso) + 'T12:00:00');
+        const day = (d.getDay() + 6) % 7; // seg=0
+        d.setDate(d.getDate() - day);
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const dd = String(d.getDate()).padStart(2, '0');
+        return `${d.getFullYear()}-${m}-${dd}`;
+    }
+    function levelFromXp(xp) {
+        return Math.floor(Math.sqrt(Math.max(0, Number(xp) || 0) / 50)) + 1;
+    }
+    function titleForLevel(level) {
+        if (level >= 8) return 'Lenda da casa';
+        if (level >= 5) return 'Guardiao do mes';
+        if (level >= 3) return 'Organizador';
+        return 'Iniciante';
+    }
+
+    async function seedGamificationIfEmpty() {
+        if (!_db || !_currentFamilyId) return;
+        const familyId = fid();
+        const ts = nowMs();
+        let settings = one(`SELECT * FROM family_settings WHERE deleted_at IS NULL LIMIT 1`);
+        if (!settings) {
+            run(
+                `INSERT INTO family_settings(id,family_id,gamification_mode,mascot_stage,updated_at) VALUES (?,?, 'coop_board', 0, ?)`,
+                [uid(), familyId, ts]
+            );
+        }
+        const badgeCount = one(`SELECT COUNT(1) AS c FROM badges WHERE deleted_at IS NULL`);
+        if (!(badgeCount && badgeCount.c > 0)) {
+            for (const b of DEFAULT_BADGES) {
+                run(
+                    `INSERT INTO badges(id,family_id,code,title,icon,rule_hint,updated_at) VALUES (?,?,?,?,?,?,?)`,
+                    [uid(), familyId, b.code, b.title, b.icon, b.rule_hint, ts]
+                );
+            }
+        }
+        const rewardCount = one(`SELECT COUNT(1) AS c FROM reward_catalog WHERE deleted_at IS NULL`);
+        if (!(rewardCount && rewardCount.c > 0)) {
+            for (const r of DEFAULT_REWARDS) {
+                run(
+                    `INSERT INTO reward_catalog(id,family_id,code,kind,title,cost_coins,min_level,unlock_rule,payload,sort_order,updated_at)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+                    [
+                        uid(), familyId, r.code, r.kind, r.title, r.cost_coins, r.min_level,
+                        r.unlock_rule || null, r.payload || null, r.sort_order || 0, ts
+                    ]
+                );
+            }
+        }
+        for (const m of membersList()) await ensureMemberStats(m.id, false);
+        const chal = one(`SELECT 1 AS x FROM family_challenges WHERE deleted_at IS NULL AND status='active' LIMIT 1`);
+        if (!chal) {
+            const today = isoToday();
+            run(
+                `INSERT INTO family_challenges(id,family_id,code,title,description,target_value,progress_value,status,starts_on,reward_code,created_at,updated_at)
+                 VALUES (?,?, 'streak7', '7 dias registrando', 'A familia registra algo por 7 dias seguidos', 7, 0, 'active', ?, 'mascot_hat', ?, ?)`,
+                [uid(), familyId, today, ts, ts]
+            );
+        }
+        await persist();
+    }
+
+    async function ensureMemberStats(memberId, doPersist = true) {
+        let st = one(`SELECT * FROM member_stats WHERE member_id=? AND deleted_at IS NULL`, [memberId]);
+        if (st) return st;
+        const ts = nowMs();
+        const id = uid();
+        run(
+            `INSERT INTO member_stats(id,family_id,member_id,xp,level,coins,streak_current,streak_best,week_points,week_key,updated_at)
+             VALUES (?,?,?,0,1,0,0,0,0,?,?,?)`,
+            [id, fid(), memberId, weekKeyFromDate(isoToday()), ts]
+        );
+        if (doPersist) await persist();
+        return one(`SELECT * FROM member_stats WHERE id=?`, [id]);
+    }
+
+    function getMemberStats(memberId) {
+        return one(`SELECT * FROM member_stats WHERE member_id=? AND deleted_at IS NULL`, [memberId]);
+    }
+
+    async function awardXp({ memberId, source, refId, points, coins, date }) {
+        if (!memberId || !(points || coins)) return null;
+        const familyId = fid();
+        const ts = nowMs();
+        const d = date || isoToday();
+        const ref = refId || null;
+        if (ref) {
+            const dup = one(
+                `SELECT id FROM xp_events WHERE deleted_at IS NULL AND member_id=? AND source=? AND ref_id=?`,
+                [memberId, source, ref]
+            );
+            if (dup) return null;
+        }
+        const st = await ensureMemberStats(memberId, false);
+        const pts = Number(points) || 0;
+        const cns = Number(coins) || 0;
+        const wk = weekKeyFromDate(d);
+        let weekPoints = Number(st.week_points) || 0;
+        if (st.week_key !== wk) weekPoints = 0;
+        const xp = (Number(st.xp) || 0) + pts;
+        const level = levelFromXp(xp);
+        const coinsBal = (Number(st.coins) || 0) + cns;
+        weekPoints += pts;
+        run(
+            `UPDATE member_stats SET xp=?, level=?, coins=?, week_points=?, week_key=?, updated_at=? WHERE id=?`,
+            [xp, level, coinsBal, weekPoints, wk, ts, st.id]
+        );
+        run(
+            `INSERT INTO xp_events(id,family_id,member_id,source,ref_id,points,coins,date,created_at,updated_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?)`,
+            [uid(), familyId, memberId, source, ref, pts, cns, d, ts, ts]
+        );
+        return { xp, level, coins: coinsBal, weekPoints, points: pts, coinsGained: cns, title: titleForLevel(level) };
+    }
+
+    function computeStreakForMember(memberId) {
+        const dates = rows(
+            `SELECT DISTINCT date AS d FROM transactions
+              WHERE deleted_at IS NULL AND payer_id=?
+              ORDER BY date DESC LIMIT 60`,
+            [memberId]
+        ).map(r => r.d);
+        if (!dates.length) return { current: 0, best: 0 };
+        const set = new Set(dates);
+        let current = 0;
+        let cursor = new Date(isoToday() + 'T12:00:00');
+        // se nao registrou hoje, comeca de ontem (streak ainda vivo)
+        const todayIso = isoToday();
+        if (!set.has(todayIso)) cursor.setDate(cursor.getDate() - 1);
+        while (true) {
+            const m = String(cursor.getMonth() + 1).padStart(2, '0');
+            const dd = String(cursor.getDate()).padStart(2, '0');
+            const iso = `${cursor.getFullYear()}-${m}-${dd}`;
+            if (!set.has(iso)) break;
+            current++;
+            cursor.setDate(cursor.getDate() - 1);
+        }
+        // best aproximado: maior run nas datas
+        const sorted = dates.slice().sort();
+        let best = 1, run = 1;
+        for (let i = 1; i < sorted.length; i++) {
+            const prev = new Date(sorted[i - 1] + 'T12:00:00');
+            const cur = new Date(sorted[i] + 'T12:00:00');
+            const diff = Math.round((cur - prev) / 86400000);
+            if (diff === 1) { run++; best = Math.max(best, run); }
+            else run = 1;
+        }
+        return { current, best: Math.max(best, current) };
+    }
+
+    function familyStreak() {
+        const dates = rows(
+            `SELECT DISTINCT date AS d FROM transactions WHERE deleted_at IS NULL ORDER BY date DESC LIMIT 90`
+        ).map(r => r.d);
+        if (!dates.length) return 0;
+        const set = new Set(dates);
+        let current = 0;
+        const cursor = new Date(isoToday() + 'T12:00:00');
+        if (!set.has(isoToday())) cursor.setDate(cursor.getDate() - 1);
+        while (true) {
+            const m = String(cursor.getMonth() + 1).padStart(2, '0');
+            const dd = String(cursor.getDate()).padStart(2, '0');
+            const iso = `${cursor.getFullYear()}-${m}-${dd}`;
+            if (!set.has(iso)) break;
+            current++;
+            cursor.setDate(cursor.getDate() - 1);
+        }
+        return current;
+    }
+
+    async function refreshMemberStreak(memberId) {
+        const st = await ensureMemberStats(memberId, false);
+        const s = computeStreakForMember(memberId);
+        const best = Math.max(Number(st.streak_best) || 0, s.best);
+        run(
+            `UPDATE member_stats SET streak_current=?, streak_best=?, updated_at=? WHERE id=?`,
+            [s.current, best, nowMs(), st.id]
+        );
+        if (s.current >= 7) await grantBadge(memberId, 'streak_7');
+        return { current: s.current, best };
+    }
+
+    async function grantBadge(memberId, badgeCode) {
+        const exists = one(
+            `SELECT id FROM member_badges WHERE deleted_at IS NULL AND member_id=? AND badge_code=?`,
+            [memberId, badgeCode]
+        );
+        if (exists) return false;
+        const ts = nowMs();
+        run(
+            `INSERT INTO member_badges(id,family_id,member_id,badge_code,earned_at,updated_at) VALUES (?,?,?,?,?,?)`,
+            [uid(), fid(), memberId, badgeCode, ts, ts]
+        );
+        return true;
+    }
+
+    async function onTransactionCreated({ txId, payerId, date, comment, createdByUserId }) {
+        try {
+            await seedGamificationIfEmpty();
+            const memberId = payerId;
+            const d = date || isoToday();
+            const gained = [];
+            const daily = await awardXp({
+                memberId, source: 'daily_tx', refId: `daily:${memberId}:${d}`,
+                points: 10, coins: 3, date: d
+            });
+            if (daily) gained.push({ ...daily, reason: '1o lancamento do dia' });
+            if (comment && String(comment).trim()) {
+                const q = await awardXp({
+                    memberId, source: 'quality_tx', refId: `quality:${txId}`,
+                    points: 2, coins: 0, date: d
+                });
+                if (q) gained.push({ ...q, reason: 'comentario' });
+            }
+            const streak = await refreshMemberStreak(memberId);
+            const txCount = one(
+                `SELECT COUNT(1) AS c FROM transactions WHERE deleted_at IS NULL AND payer_id=?`,
+                [memberId]
+            );
+            if (txCount && txCount.c === 1) await grantBadge(memberId, 'first_tx');
+
+            // familia: todos os membros com >=1 tx no dia
+            const members = membersList();
+            if (members.length > 1) {
+                const all = members.every(m => one(
+                    `SELECT 1 AS x FROM transactions WHERE deleted_at IS NULL AND payer_id=? AND date=? LIMIT 1`,
+                    [m.id, d]
+                ));
+                if (all) {
+                    for (const m of members) {
+                        const g = await awardXp({
+                            memberId: m.id, source: 'family_day', refId: `family_day:${d}`,
+                            points: 20, coins: 5, date: d
+                        });
+                        if (g) gained.push({ ...g, reason: 'dia em familia', memberId: m.id });
+                        await grantBadge(m.id, 'family_day');
+                    }
+                }
+            }
+
+            // desafio streak7
+            const fStreak = familyStreak();
+            const chal = one(`SELECT * FROM family_challenges WHERE deleted_at IS NULL AND status='active' AND code='streak7' LIMIT 1`);
+            if (chal) {
+                const prog = Math.min(Number(chal.target_value) || 7, fStreak);
+                const ts = nowMs();
+                if (prog !== Number(chal.progress_value)) {
+                    run(`UPDATE family_challenges SET progress_value=?, updated_at=? WHERE id=?`, [prog, ts, chal.id]);
+                }
+                if (prog >= (Number(chal.target_value) || 7)) {
+                    run(`UPDATE family_challenges SET status='completed', progress_value=?, updated_at=? WHERE id=?`, [prog, ts, chal.id]);
+                    for (const m of members) {
+                        if (chal.reward_code) await grantInventory(m.id, chal.reward_code, 'challenge');
+                    }
+                    // sobe mascote
+                    const set = one(`SELECT * FROM family_settings WHERE deleted_at IS NULL LIMIT 1`);
+                    if (set) {
+                        run(`UPDATE family_settings SET mascot_stage=?, updated_at=? WHERE id=?`,
+                            [Math.min(3, (Number(set.mascot_stage) || 0) + 1), ts, set.id]);
+                    }
+                }
+            }
+
+            void createdByUserId;
+            return { gained, streak, familyStreak: fStreak };
+        } catch (e) {
+            console.warn('gamification side-effect failed', e);
+            return null;
+        }
+    }
+
+    async function grantInventory(memberId, rewardCode, source) {
+        const exists = one(
+            `SELECT id FROM member_inventory WHERE deleted_at IS NULL AND member_id=? AND reward_code=?`,
+            [memberId, rewardCode]
+        );
+        if (exists) return false;
+        const ts = nowMs();
+        run(
+            `INSERT INTO member_inventory(id,family_id,member_id,reward_code,source,acquired_at,updated_at)
+             VALUES (?,?,?,?,?,?,?)`,
+            [uid(), fid(), memberId, rewardCode, source || 'shop', ts, ts]
+        );
+        return true;
+    }
+
+    function budgetProgress(filters) {
+        const f = filters || {};
+        const range = f.from && f.to ? { from: f.from, to: f.to } : monthRange();
+        const cats = categoriesList('expense').filter(c => c.budget != null && Number(c.budget) > 0);
+        return cats.map(c => {
+            const spentRow = one(
+                `SELECT COALESCE(SUM(amount),0) AS v FROM transactions
+                  WHERE deleted_at IS NULL AND type='expense' AND category_id=? AND date>=? AND date<=?`,
+                [c.id, range.from, range.to]
+            );
+            const spent = Number(spentRow && spentRow.v) || 0;
+            const budget = Number(c.budget);
+            const pct = budget > 0 ? Math.round((spent / budget) * 100) : 0;
+            let status = 'ok';
+            if (pct >= 100) status = 'over';
+            else if (pct >= 80) status = 'warn';
+            return { category_id: c.id, name: c.name, icon: c.icon, color: c.color, budget, spent, pct, status };
+        }).sort((a, b) => b.pct - a.pct);
+    }
+
+    function monthRange(anchor) {
+        const a = anchor ? new Date(anchor) : new Date();
+        const from = new Date(a.getFullYear(), a.getMonth(), 1);
+        const to = new Date(a.getFullYear(), a.getMonth() + 1, 0);
+        const fmt = (d) => {
+            const m = String(d.getMonth() + 1).padStart(2, '0');
+            const dd = String(d.getDate()).padStart(2, '0');
+            return `${d.getFullYear()}-${m}-${dd}`;
+        };
+        return { from: fmt(from), to: fmt(to) };
+    }
+
+    function onboardingStatus() {
+        const members = membersList();
+        const txN = one(`SELECT COUNT(1) AS c FROM transactions WHERE deleted_at IS NULL`);
+        const budgetN = one(`SELECT COUNT(1) AS c FROM categories WHERE deleted_at IS NULL AND budget IS NOT NULL AND budget > 0`);
+        const kindsSet = members.some(m => m.kind && m.kind !== 'adult') || members.length > 0;
+        return {
+            hasMember: members.length > 0,
+            hasTx: !!(txN && txN.c > 0),
+            hasBudget: !!(budgetN && budgetN.c > 0),
+            hasKinds: kindsSet,
+            done: members.length > 0 && !!(txN && txN.c > 0) && !!(budgetN && budgetN.c > 0)
+        };
+    }
+
+    function weekBoard() {
+        const wk = weekKeyFromDate(isoToday());
+        const members = membersList();
+        return members.map(m => {
+            const st = getMemberStats(m.id) || { xp: 0, level: 1, coins: 0, week_points: 0, week_key: null, streak_current: 0 };
+            const points = st.week_key === wk ? (Number(st.week_points) || 0) : 0;
+            return {
+                member: m,
+                stats: st,
+                weekPoints: points,
+                title: titleForLevel(Number(st.level) || 1)
+            };
+        }).sort((a, b) => b.weekPoints - a.weekPoints);
+    }
+
+    function rewardsList() {
+        return rows(`SELECT * FROM reward_catalog WHERE deleted_at IS NULL ORDER BY sort_order ASC, title ASC`);
+    }
+    function inventoryList(memberId) {
+        return rows(
+            `SELECT * FROM member_inventory WHERE deleted_at IS NULL AND member_id=? ORDER BY acquired_at DESC`,
+            [memberId]
+        );
+    }
+    function loadoutList(memberId) {
+        return rows(
+            `SELECT * FROM member_loadout WHERE deleted_at IS NULL AND member_id=?`,
+            [memberId]
+        );
+    }
+
+    async function buyReward(memberId, rewardCode) {
+        const item = one(`SELECT * FROM reward_catalog WHERE deleted_at IS NULL AND code=?`, [rewardCode]);
+        if (!item) throw new Error('Item nao encontrado.');
+        if (item.unlock_rule === 'challenge') throw new Error('Este item so sai de desafio.');
+        const st = await ensureMemberStats(memberId, false);
+        if ((Number(st.level) || 1) < (Number(item.min_level) || 1)) throw new Error('Nivel insuficiente.');
+        const cost = Number(item.cost_coins) || 0;
+        if ((Number(st.coins) || 0) < cost) throw new Error('FinCoins insuficientes.');
+        const owned = one(
+            `SELECT id FROM member_inventory WHERE deleted_at IS NULL AND member_id=? AND reward_code=?`,
+            [memberId, rewardCode]
+        );
+        if (owned) throw new Error('Voce ja tem este item.');
+        const ts = nowMs();
+        run(`UPDATE member_stats SET coins=?, updated_at=? WHERE id=?`, [(Number(st.coins) || 0) - cost, ts, st.id]);
+        await grantInventory(memberId, rewardCode, 'shop');
+        await persist();
+        return true;
+    }
+
+    async function equipReward(memberId, rewardCode) {
+        const item = one(`SELECT * FROM reward_catalog WHERE deleted_at IS NULL AND code=?`, [rewardCode]);
+        if (!item) throw new Error('Item nao encontrado.');
+        const owned = one(
+            `SELECT id FROM member_inventory WHERE deleted_at IS NULL AND member_id=? AND reward_code=?`,
+            [memberId, rewardCode]
+        );
+        if (!owned) throw new Error('Item nao esta no inventario.');
+        const slotMap = {
+            frame: 'avatar_frame', title: 'title', accent: 'accent',
+            goal_skin: 'goal_skin', celebration: 'celebration', mascot_acc: 'mascot', sticker: 'sticker'
+        };
+        const slot = slotMap[item.kind] || item.kind;
+        const ts = nowMs();
+        const cur = one(
+            `SELECT * FROM member_loadout WHERE deleted_at IS NULL AND member_id=? AND slot=?`,
+            [memberId, slot]
+        );
+        if (cur) {
+            run(`UPDATE member_loadout SET reward_code=?, updated_at=? WHERE id=?`, [rewardCode, ts, cur.id]);
+        } else {
+            run(
+                `INSERT INTO member_loadout(id,family_id,member_id,slot,reward_code,updated_at) VALUES (?,?,?,?,?,?)`,
+                [uid(), fid(), memberId, slot, rewardCode, ts]
+            );
+        }
+        await persist();
+        return true;
+    }
+
+    function goalsList() {
+        return rows(`SELECT * FROM goals WHERE deleted_at IS NULL AND status != 'archived' ORDER BY created_at DESC`);
+    }
+    async function goalCreate({ title, targetAmount, memberId, deadline }) {
+        const id = uid(); const ts = nowMs();
+        run(
+            `INSERT INTO goals(id,family_id,title,target_amount,current_amount,member_id,deadline,status,created_at,updated_at)
+             VALUES (?,?,?,?,0,?,?,'open',?,?)`,
+            [id, fid(), title, Number(targetAmount), memberId || null, deadline || null, ts, ts]
+        );
+        await persist();
+        return one(`SELECT * FROM goals WHERE id=?`, [id]);
+    }
+    async function goalContribute({ goalId, memberId, amount, date, comment }) {
+        const g = one(`SELECT * FROM goals WHERE id=? AND deleted_at IS NULL`, [goalId]);
+        if (!g) throw new Error('Meta nao encontrada.');
+        const amt = Number(amount);
+        if (!(amt > 0)) throw new Error('Valor invalido.');
+        const id = uid(); const ts = nowMs();
+        const d = date || isoToday();
+        run(
+            `INSERT INTO goal_contributions(id,family_id,goal_id,member_id,amount,date,comment,created_at,updated_at)
+             VALUES (?,?,?,?,?,?,?,?,?)`,
+            [id, fid(), goalId, memberId || null, amt, d, comment || null, ts, ts]
+        );
+        const next = (Number(g.current_amount) || 0) + amt;
+        const status = next >= Number(g.target_amount) ? 'done' : 'open';
+        run(`UPDATE goals SET current_amount=?, status=?, updated_at=? WHERE id=?`, [next, status, ts, goalId]);
+        if (memberId) {
+            await awardXp({ memberId, source: 'goal_contrib', refId: `goal:${id}`, points: 10, coins: 4, date: d });
+            if (next >= Number(g.target_amount) * 0.5) await grantBadge(memberId, 'goal_50');
+            if (status === 'done') await grantBadge(memberId, 'goal_done');
+        }
+        await persist();
+        return one(`SELECT * FROM goals WHERE id=?`, [goalId]);
+    }
+
+    function missionsList(filters) {
+        const f = filters || {};
+        const where = ['deleted_at IS NULL'];
+        const params = [];
+        if (f.memberId) { where.push('assigned_member_id=?'); params.push(f.memberId); }
+        if (f.status) { where.push('status=?'); params.push(f.status); }
+        return rows(`SELECT * FROM missions WHERE ${where.join(' AND ')} ORDER BY created_at DESC`, params);
+    }
+    async function missionCreate({ title, description, assignedMemberId, xpReward, coinsReward, moneyReward, dueDate, createdByUserId, rewardCode }) {
+        if (!assignedMemberId) throw new Error('Selecione o membro.');
+        const id = uid(); const ts = nowMs();
+        run(
+            `INSERT INTO missions(id,family_id,title,description,xp_reward,coins_reward,money_reward,reward_code,assigned_member_id,created_by_user_id,status,due_date,created_at,updated_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?,'open',?,?,?)`,
+            [
+                id, fid(), title, description || null,
+                xpReward != null ? Number(xpReward) : 15,
+                coinsReward != null ? Number(coinsReward) : 5,
+                moneyReward != null && moneyReward !== '' ? Number(moneyReward) : null,
+                rewardCode || null, assignedMemberId, createdByUserId || null,
+                dueDate || null, ts, ts
+            ]
+        );
+        await persist();
+        return one(`SELECT * FROM missions WHERE id=?`, [id]);
+    }
+    async function missionMarkDone(id) {
+        const m = one(`SELECT * FROM missions WHERE id=? AND deleted_at IS NULL`, [id]);
+        if (!m) throw new Error('Missao nao encontrada.');
+        if (m.status !== 'open') throw new Error('Missao nao esta aberta.');
+        run(`UPDATE missions SET status='done_pending', updated_at=? WHERE id=?`, [nowMs(), id]);
+        await persist();
+        return one(`SELECT * FROM missions WHERE id=?`, [id]);
+    }
+    async function missionApprove(id, { fromMemberId } = {}) {
+        const m = one(`SELECT * FROM missions WHERE id=? AND deleted_at IS NULL`, [id]);
+        if (!m) throw new Error('Missao nao encontrada.');
+        if (m.status !== 'done_pending' && m.status !== 'open') throw new Error('Nada para aprovar.');
+        const ts = nowMs();
+        run(`UPDATE missions SET status='approved', updated_at=? WHERE id=?`, [ts, id]);
+        await awardXp({
+            memberId: m.assigned_member_id,
+            source: 'mission',
+            refId: `mission:${id}`,
+            points: Number(m.xp_reward) || 15,
+            coins: Number(m.coins_reward) || 5,
+            date: isoToday()
+        });
+        await grantBadge(m.assigned_member_id, 'mission_ace');
+        if (m.reward_code) await grantInventory(m.assigned_member_id, m.reward_code, 'challenge');
+        if (m.money_reward && Number(m.money_reward) > 0 && fromMemberId) {
+            await transferCreate({
+                fromId: fromMemberId,
+                toId: m.assigned_member_id,
+                amount: Number(m.money_reward),
+                date: isoToday(),
+                comment: `Missao: ${m.title}`
+            });
+        } else {
+            await persist();
+        }
+        return one(`SELECT * FROM missions WHERE id=?`, [id]);
+    }
+    async function missionReject(id) {
+        run(`UPDATE missions SET status='rejected', updated_at=? WHERE id=?`, [nowMs(), id]);
+        await persist();
+    }
+
+    function challengesList() {
+        return rows(`SELECT * FROM family_challenges WHERE deleted_at IS NULL ORDER BY created_at DESC`);
+    }
+    function familySettingsGet() {
+        return one(`SELECT * FROM family_settings WHERE deleted_at IS NULL LIMIT 1`);
+    }
+    function homeHud() {
+        const board = weekBoard();
+        const fStreak = familyStreak();
+        const budgets = budgetProgress();
+        const over = budgets.filter(b => b.status !== 'ok');
+        const goals = goalsList().filter(g => g.status === 'open');
+        const missions = missionsList({ status: 'open' }).concat(missionsList({ status: 'done_pending' }));
+        const chal = one(`SELECT * FROM family_challenges WHERE deleted_at IS NULL AND status='active' ORDER BY created_at DESC LIMIT 1`);
+        const settings = familySettingsGet();
+        const onboarding = onboardingStatus();
+        return {
+            familyStreak: fStreak,
+            board,
+            budgets,
+            budgetAlerts: over.slice(0, 3),
+            featuredGoal: goals[0] || null,
+            openMissions: missions.slice(0, 5),
+            challenge: chal,
+            mascotStage: settings ? Number(settings.mascot_stage) || 0 : 0,
+            gamificationMode: settings ? settings.gamification_mode : 'coop_board',
+            onboarding
+        };
+    }
+
     // ---- Public ----
     global.FinDB = {
         init,
         // familias
         listFamilies, getCurrentFamilyId, setCurrentFamilyId,
         getFamily, upsertFamily, removeLocalFamily,
-        openFamily, exportCurrent, seedDefaultsIfEmpty,
+        openFamily, exportCurrent, seedDefaultsIfEmpty, seedGamificationIfEmpty,
         // settings
         getAppSetting, setAppSetting,
         // entidades
@@ -1060,6 +1899,15 @@
                       aggregateByCategory: txAggregateByCategory, total: txTotal, balance: memberBalance },
         tags:       { list: tagsList },
         transfers:  { list: transfersList, create: transferCreate, remove: transferDelete },
+        game: {
+            seed: seedGamificationIfEmpty,
+            homeHud, weekBoard, budgetProgress, familyStreak, onboardingStatus,
+            getStats: getMemberStats, awardXp, buyReward, equipReward,
+            rewardsList, inventoryList, loadoutList,
+            goalsList, goalCreate, goalContribute,
+            missionsList, missionCreate, missionMarkDone, missionApprove, missionReject,
+            challengesList, familySettingsGet, titleForLevel, levelFromXp
+        },
         // util
         persist,
         // sync

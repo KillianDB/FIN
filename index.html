@@ -167,6 +167,20 @@
                 <div class="balance-amount" id="home-balance">R$ 0</div>
             </div>
 
+            <div class="family-hud" id="family-hud" hidden>
+                <button type="button" class="family-hud-main" id="btn-open-family-play">
+                    <span class="family-hud-mascot" id="hud-mascot" aria-hidden="true">🐣</span>
+                    <span class="family-hud-copy">
+                        <span class="family-hud-title">Família hoje</span>
+                        <span class="family-hud-sub" id="hud-sub">Streak 0 · abra a semana da família</span>
+                    </span>
+                    <span class="family-hud-streak" id="hud-streak">0</span>
+                </button>
+                <div class="family-hud-quest" id="hud-quest" hidden></div>
+                <div class="family-hud-budgets" id="hud-budgets" hidden></div>
+                <div class="family-hud-goal" id="hud-goal" hidden></div>
+            </div>
+
             <nav class="tabs" role="tablist">
                 <button class="tab active" data-tab="expense" role="tab">DESPESAS</button>
                 <button class="tab" data-tab="income" role="tab">RENDA</button>
@@ -365,6 +379,7 @@
                 <button data-nav="accounts"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span> Contas / Família</button>
                 <button data-nav="cards"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg></span> Cartões</button>
                 <button data-nav="categories"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41 11.41 4.22A2 2 0 0 0 10 3.59H4a1 1 0 0 0-1 1v6c0 .53.21 1.04.59 1.41l9.18 9.18a2 2 0 0 0 2.83 0l5-5a2 2 0 0 0-.01-2.77z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span> Categorias</button>
+                <button data-nav="family-play"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21V10"/><path d="M12 21V3"/><path d="M16 21v-6"/></svg></span> Semana da família</button>
                 <button data-nav="family-manage"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span> Gerenciar família</button>
                 <button data-nav="families"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg></span> Famílias (trocar)</button>
                 <button data-nav="export"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></span> Exportar família (.db)</button>
@@ -572,6 +587,24 @@
                 <input id="account-name" type="text" class="text-input" placeholder="Ex.: Killian" />
             </div>
 
+            <div class="field">
+                <div class="field-label">Perfil na família</div>
+                <div class="kind-row" id="account-kind-row">
+                    <button type="button" class="kind-chip active" data-kind="adult">Adulto</button>
+                    <button type="button" class="kind-chip" data-kind="teen">Adolescente</button>
+                    <button type="button" class="kind-chip" data-kind="child">Criança</button>
+                </div>
+                <p class="muted small">Membros já existentes foram migrados como adulto. Ajuste para kids/teens quando fizer sentido.</p>
+            </div>
+
+            <div class="field" id="account-allowance-fields" hidden>
+                <div class="field-label">Mesada (opcional)</div>
+                <div class="row">
+                    <input id="account-allowance-amount" type="number" step="0.01" class="text-input flat half" placeholder="Valor" />
+                    <input id="account-allowance-day" type="number" min="1" max="31" class="text-input flat half" placeholder="Dia" />
+                </div>
+            </div>
+
             <div class="field-label section-title">Ícone</div>
             <div class="cat-grid scroll" id="account-icon-grid"></div>
 
@@ -580,6 +613,59 @@
 
             <div class="bottom-spacer"></div>
             <button id="btn-account-save" class="bottom-cta">Salvar</button>
+        </section>
+
+        <!-- =====================
+             FAMILY PLAY (placar + recompensas + missões)
+        ====================== -->
+        <section id="screen-family-play" class="screen">
+            <header class="top-bar">
+                <button class="icon-btn" data-open-drawer aria-label="Menu">
+                    <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+                </button>
+                <h1 class="title">Semana da família</h1>
+                <span class="icon-btn" aria-hidden="true"></span>
+            </header>
+
+            <div class="play-tabs" id="play-tabs">
+                <button type="button" class="play-tab active" data-play-tab="board">Placar</button>
+                <button type="button" class="play-tab" data-play-tab="rewards">Recompensas</button>
+                <button type="button" class="play-tab" data-play-tab="missions">Missões</button>
+                <button type="button" class="play-tab" data-play-tab="goals">Metas</button>
+            </div>
+
+            <div class="play-pane active" data-play-pane="board">
+                <div class="play-hero">
+                    <div class="play-mascot" id="play-mascot">🐣</div>
+                    <div>
+                        <div class="play-hero-title">Streak da casa</div>
+                        <div class="play-hero-value" id="play-family-streak">0 dias</div>
+                    </div>
+                </div>
+                <div class="list" id="play-board-list"></div>
+                <div class="play-challenge" id="play-challenge" hidden></div>
+            </div>
+
+            <div class="play-pane" data-play-pane="rewards">
+                <div class="field">
+                    <div class="field-label">Membro</div>
+                    <select id="play-reward-member" class="text-input"></select>
+                </div>
+                <div class="coins-pill" id="play-coins">0 FinCoins</div>
+                <div class="list" id="play-rewards-list"></div>
+            </div>
+
+            <div class="play-pane" data-play-pane="missions">
+                <div class="list" id="play-missions-list"></div>
+                <button type="button" class="bottom-cta" id="btn-mission-create" style="position:relative;margin:16px">Nova missão</button>
+            </div>
+
+            <div class="play-pane" data-play-pane="goals">
+                <div class="list" id="play-goals-list"></div>
+                <button type="button" class="bottom-cta" id="btn-goal-create" style="position:relative;margin:16px">Nova meta</button>
+            </div>
+
+            <div class="bottom-spacer"></div>
         </section>
 
         <!-- =====================
@@ -789,6 +875,46 @@
             <div class="sheet-actions">
                 <button class="btn-text" data-close-sheet="sheet-confirm">CANCELAR</button>
                 <button class="btn-text danger" id="btn-confirm-ok">CONFIRMAR</button>
+            </div>
+        </div>
+
+        <div id="sheet-mission-create" class="sheet" aria-hidden="true">
+            <div class="sheet-handle"></div>
+            <h2 class="sheet-title">Nova missão</h2>
+            <input id="mission-title" type="text" class="text-input" placeholder="Título (ex.: Arrumar o quarto)" />
+            <textarea id="mission-desc" class="text-input" rows="2" placeholder="Descrição (opcional)"></textarea>
+            <select id="mission-member" class="text-input"></select>
+            <div class="row">
+                <input id="mission-xp" type="number" class="text-input flat half" placeholder="XP" value="15" />
+                <input id="mission-coins" type="number" class="text-input flat half" placeholder="FinCoins" value="5" />
+            </div>
+            <input id="mission-money" type="number" step="0.01" class="text-input" placeholder="Recompensa em R$ (opcional)" />
+            <div class="sheet-actions">
+                <button class="btn-text" data-close-sheet="sheet-mission-create">CANCELAR</button>
+                <button class="btn-text" id="btn-mission-save">SALVAR</button>
+            </div>
+        </div>
+
+        <div id="sheet-goal-create" class="sheet" aria-hidden="true">
+            <div class="sheet-handle"></div>
+            <h2 class="sheet-title">Nova meta</h2>
+            <input id="goal-title" type="text" class="text-input" placeholder="Ex.: Bicicleta" />
+            <input id="goal-target" type="number" step="0.01" class="text-input" placeholder="Valor alvo (R$)" />
+            <select id="goal-member" class="text-input"></select>
+            <div class="sheet-actions">
+                <button class="btn-text" data-close-sheet="sheet-goal-create">CANCELAR</button>
+                <button class="btn-text" id="btn-goal-save">SALVAR</button>
+            </div>
+        </div>
+
+        <div id="sheet-goal-contribute" class="sheet" aria-hidden="true">
+            <div class="sheet-handle"></div>
+            <h2 class="sheet-title">Aportar na meta</h2>
+            <input id="goal-contrib-amount" type="number" step="0.01" class="text-input" placeholder="Valor (R$)" />
+            <select id="goal-contrib-member" class="text-input"></select>
+            <div class="sheet-actions">
+                <button class="btn-text" data-close-sheet="sheet-goal-contribute">CANCELAR</button>
+                <button class="btn-text" id="btn-goal-contrib-save">APORTAR</button>
             </div>
         </div>
 

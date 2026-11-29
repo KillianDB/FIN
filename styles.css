@@ -1393,3 +1393,185 @@ html[data-theme="light"] .drawer {
     box-shadow: 8px 0 28px rgba(18, 20, 24, .08);
 }
 
+/* ===== Gamificação ===== */
+.family-hud {
+    margin: 0 16px 12px;
+    display: grid;
+    gap: 8px;
+}
+.family-hud-main {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--text);
+    border-radius: 16px;
+    padding: 12px 14px;
+    text-align: left;
+    cursor: pointer;
+}
+.family-hud-main:active { transform: scale(.99); }
+.family-hud-mascot { font-size: 28px; line-height: 1; }
+.family-hud-copy { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.family-hud-title { font-weight: 600; font-size: 14px; }
+.family-hud-sub { color: var(--text-dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.family-hud-streak {
+    min-width: 36px;
+    height: 36px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    background: var(--primary-soft);
+    color: var(--primary-2);
+    font-weight: 700;
+    font-size: 14px;
+}
+.family-hud-quest,
+.family-hud-budgets,
+.family-hud-goal {
+    border-radius: 14px;
+    padding: 10px 12px;
+    background: var(--bg-2);
+    border: 1px solid var(--line);
+    font-size: 13px;
+    color: var(--text-dim);
+}
+.hud-budget-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+}
+.hud-budget-bar {
+    flex: 1;
+    height: 6px;
+    border-radius: 99px;
+    background: var(--overlay);
+    overflow: hidden;
+}
+.hud-budget-bar > span {
+    display: block;
+    height: 100%;
+    border-radius: 99px;
+    background: var(--success);
+}
+.hud-budget-bar.warn > span { background: var(--warn); }
+.hud-budget-bar.over > span { background: var(--danger); }
+
+.kind-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.kind-chip {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--text-dim);
+    border-radius: 999px;
+    padding: 8px 12px;
+    font-size: 13px;
+    cursor: pointer;
+}
+.kind-chip.active {
+    background: var(--primary-soft);
+    color: var(--primary-2);
+    border-color: transparent;
+    font-weight: 600;
+}
+
+.play-tabs {
+    display: flex;
+    gap: 6px;
+    padding: 0 16px 12px;
+    overflow-x: auto;
+}
+.play-tab {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    color: var(--text-dim);
+    border-radius: 999px;
+    padding: 8px 12px;
+    white-space: nowrap;
+    font-size: 13px;
+}
+.play-tab.active {
+    background: var(--primary-soft);
+    color: var(--primary-2);
+    border-color: transparent;
+    font-weight: 600;
+}
+.play-pane { display: none; padding: 0 16px; }
+.play-pane.active { display: block; }
+.play-hero {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 16px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    margin-bottom: 12px;
+}
+.play-mascot { font-size: 36px; }
+.play-hero-title { color: var(--text-dim); font-size: 12px; }
+.play-hero-value { font-size: 20px; font-weight: 700; }
+.play-challenge {
+    margin-top: 12px;
+    padding: 12px;
+    border-radius: 14px;
+    background: var(--success-soft);
+    color: var(--text);
+    font-size: 13px;
+}
+.coins-pill {
+    display: inline-flex;
+    margin-bottom: 12px;
+    padding: 8px 12px;
+    border-radius: 999px;
+    background: var(--warn-soft);
+    color: var(--warn);
+    font-weight: 600;
+    font-size: 13px;
+}
+.kind-badge {
+    display: inline-block;
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--overlay);
+    color: var(--text-dim);
+    margin-left: 6px;
+    vertical-align: middle;
+}
+.row-item .sub {
+    font-size: 12px;
+    color: var(--text-dim);
+}
+.reward-actions {
+    display: flex;
+    gap: 6px;
+}
+.reward-actions button {
+    border: 0;
+    background: var(--primary-soft);
+    color: var(--primary-2);
+    border-radius: 10px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 600;
+}
+.goal-meter {
+    height: 8px;
+    border-radius: 99px;
+    background: var(--overlay);
+    overflow: hidden;
+    margin-top: 8px;
+}
+.goal-meter > span {
+    display: block;
+    height: 100%;
+    background: var(--success);
+}
+

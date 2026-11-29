@@ -32,7 +32,7 @@ for (const name of ['.env.local', '.env']) {
 }
 
 const { createClient } = await import('@libsql/client');
-const { SCHEMA, SCHEMA_ALTERS, SCHEMA_POST_INDEXES } = await import('../api/_lib/schema.mjs');
+const { SCHEMA, SCHEMA_ALTERS, SCHEMA_POST_INDEXES, SCHEMA_BACKFILLS } = await import('../api/_lib/schema.mjs');
 
 const url = process.env.TURSO_DATABASE_URL;
 const authToken = process.env.TURSO_AUTH_TOKEN;
@@ -91,4 +91,19 @@ if (SCHEMA_POST_INDEXES && SCHEMA_POST_INDEXES.length) {
         }
     }
 }
+
+if (SCHEMA_BACKFILLS && SCHEMA_BACKFILLS.length) {
+    console.log(`Aplicando ${SCHEMA_BACKFILLS.length} backfills...`);
+    for (const s of SCHEMA_BACKFILLS) {
+        try {
+            const r = await db.execute(s);
+            console.log(`  ok: ${s.slice(0, 72)}${s.length > 72 ? '...' : ''} (rows=${r.rowsAffected ?? '?'})`);
+        } catch (err) {
+            console.error('Falhou backfill:', s);
+            console.error(err.message);
+            process.exit(1);
+        }
+    }
+}
+
 console.log('OK. Schema aplicado.');
