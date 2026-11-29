@@ -8,39 +8,129 @@
     // ============== Constantes / utilidades ==============
 
     const ICONS = {
-        // generic
-        home:    'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
-        cart:    'M7 4h-2l-3 0v2h2l3.6 7.59-1.35 2.45A2 2 0 0 0 9 19h12v-2H9.42a.25.25 0 0 1-.22-.37L10.1 15h7.45a2 2 0 0 0 1.79-1.11l3.58-7.16A1 1 0 0 0 22 5H6.21l-.94-2zM7 20a2 2 0 1 0 4 0 2 2 0 0 0-4 0zm10 0a2 2 0 1 0 4 0 2 2 0 0 0-4 0z',
-        gamepad: 'M21 6H3a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zM10 13H7v3H5v-3H2v-2h3V8h2v3h3v2zm5 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2zm4 3a1 1 0 1 1 0-2 1 1 0 0 1 0 2z',
-        car:     'M5 11l1.5-4.5h11L19 11M17.5 16a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3M6.5 16a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h12v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-8l-2.08-5.99z',
-        coffee:  'M2 21h18v-2H2v2zM20 8h-2V5h2zm0-5h-4v8c0 2.21-1.79 4-4 4H8c-2.21 0-4-1.79-4-4V3H2v8a6 6 0 0 0 6 6h4a6 6 0 0 0 6-6h2a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z',
-        health:  'M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-2 11h-3v3h-4v-3H7v-4h3V7h4v3h3v4z',
-        shirt:   'M21.6 6.65 16.5 4l-1 1a4.5 4.5 0 0 1-7 0L7.5 4 2.4 6.65a1 1 0 0 0-.46 1.34l2.4 4.79 2.66-1.33V20a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1v-8.55L19.66 12.78l2.4-4.79a1 1 0 0 0-.46-1.34z',
-        book:    'M19 2H5C3.9 2 3 2.9 3 4v16c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 18H5V4h14v16zM7 6h10v2H7zm0 4h10v2H7zm0 4h7v2H7z',
-        wallet:  'M21 7H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2zm0 10H5V9h16v8zm-4-3a2 2 0 1 1 0-4 2 2 0 0 1 0 4zM3 5h14V3H3v2z',
-        gift:    'M20 7h-3.17c.11-.31.17-.65.17-1a3 3 0 0 0-5.5-1.65A3 3 0 0 0 6 5c0 .35.06.69.17 1H3a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1v9a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-9a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1zM15 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0zm-6 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0zM4 9h7v2H4V9zm15 11H5v-9h6v9h2v-9h6v9zm1-11h-7V9h7v2z',
-        bank:    'M11 2 2 7v2h20V7l-9-5h-2zm-7 9v8h2v-8H4zm6 0v8h2v-8h-2zm6 0v8h2v-8h-2zm-9 9v2h16v-2H7z',
-        chart:   'M3 21h18v-2H3v2zM5 17h2v-7H5v7zm4 0h2V8H9v9zm4 0h2v-5h-2v5zm4 0h2V6h-2v11z',
-        school:  'M5 13.18v4L12 21l7-3.82v-4L12 17 5 13.18zM12 3 1 9l11 6 9-4.91V17h2V9L12 3z',
-        help:    'M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm0-14c-2.21 0-4 1.79-4 4h2a2 2 0 1 1 4 0c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z',
-        user:    'M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-3 0-9 1.5-9 4.5V21h18v-2.5c0-3-6-4.5-9-4.5z',
-        plane:   'M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z',
-        tag:     'M21.41 11.58 12.42 2.59A2 2 0 0 0 11 2H4a2 2 0 0 0-2 2v7c0 .55.22 1.05.59 1.41l8.99 8.99a2 2 0 0 0 2.83 0l7-7a2 2 0 0 0 0-2.82zM5.5 7A1.5 1.5 0 1 1 7 5.5 1.5 1.5 0 0 1 5.5 7z',
-        paw:     'M11 13c1.65 0 3-1.35 3-3s-1.35-3-3-3-3 1.35-3 3 1.35 3 3 3zm-7 0c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm14 0c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm-3 4c0-2.21-2.69-4-6-4s-6 1.79-6 4v3h12v-3z',
-        device:  'M21 14H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h18a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1zm-9 4 7 4H5l7-4z',
-        pot:     'M19 8h-1V3H6v5H5a3 3 0 0 0-3 3v3a3 3 0 0 0 3 3h1v3h12v-3h1a3 3 0 0 0 3-3v-3a3 3 0 0 0-3-3zM8 5h8v3H8V5zm10 14H6v-2h12v2zm2-5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v3z',
-        brush:   'M7 14a3 3 0 0 0-3 3c0 1.31-1.16 2-2 2 .92 1.22 2.49 2 4 2a4 4 0 0 0 4-4 3 3 0 0 0-3-3zm13.71-9.37-1.34-1.34a1 1 0 0 0-1.41 0L9 12.25 11.75 15l8.96-8.96a1 1 0 0 0 0-1.41z',
-        washer:  'M19 1H5C3.9 1 3 1.9 3 3v18c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V3c0-1.1-.9-2-2-2zM7.5 4a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zm-1 0H5v3h1.5V4zM12 20a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
-        tent:    'M12 3 2 21h7l3-7 3 7h7L12 3z',
-        kit:     'M20 6h-4V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zM10 4h4v2h-4V4zm6 11h-3v3h-2v-3H8v-2h3v-3h2v3h3v2z',
-        shoe:    'M2 17h20v3H2v-3zm2-1c0-2 2-4 4-5 .5-.25 1.4-.5 1.5-1 .15-.7-.5-1-.5-2 0-.6.4-1 1-1h2c.6 0 1 .4 1 1 0 1-.5 1.3-.5 2 .1.5 1 .75 1.5 1 2 1 4 3 4 5H4z',
-        more:    'M6 14a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm6 0a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm6 0a2 2 0 1 1 0-4 2 2 0 0 1 0 4z',
-        card:    'M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4H4V6h16v2zm0 10H4v-6h16v6z'
+        home:     'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
+        cart:     'M7 4h-2l-3 0v2h2l3.6 7.59-1.35 2.45A2 2 0 0 0 9 19h12v-2H9.42a.25.25 0 0 1-.22-.37L10.1 15h7.45a2 2 0 0 0 1.79-1.11l3.58-7.16A1 1 0 0 0 22 5H6.21l-.94-2zM7 20a2 2 0 1 0 4 0 2 2 0 0 0-4 0zm10 0a2 2 0 1 0 4 0 2 2 0 0 0-4 0z',
+        gamepad:  'M21 6H3a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zM10 13H7v3H5v-3H2v-2h3V8h2v3h3v2zm5 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2zm4 3a1 1 0 1 1 0-2 1 1 0 0 1 0 2z',
+        car:      'M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h12v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-8l-2.08-5.99zM6.5 16a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm11 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zM5 11l1.5-4.5h11L19 11H5z',
+        coffee:   'M2 21h18v-2H2v2zM20 8h-2V5h2zm0-5h-4v8c0 2.21-1.79 4-4 4H8c-2.21 0-4-1.79-4-4V3H2v8a6 6 0 0 0 6 6h4a6 6 0 0 0 6-6h2a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z',
+        health:   'M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-2 11h-3v3h-4v-3H7v-4h3V7h4v3h3v4z',
+        shirt:    'M21.6 6.65 16.5 4l-1 1a4.5 4.5 0 0 1-7 0L7.5 4 2.4 6.65a1 1 0 0 0-.46 1.34l2.4 4.79 2.66-1.33V20a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1v-8.55L19.66 12.78l2.4-4.79a1 1 0 0 0-.46-1.34z',
+        book:     'M19 2H5C3.9 2 3 2.9 3 4v16c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 18H5V4h14v16zM7 6h10v2H7zm0 4h10v2H7zm0 4h7v2H7z',
+        wallet:   'M21 7H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2zm0 10H5V9h16v8zm-4-3a2 2 0 1 1 0-4 2 2 0 0 1 0 4zM3 5h14V3H3v2z',
+        gift:     'M20 7h-3.17c.11-.31.17-.65.17-1a3 3 0 0 0-5.5-1.65A3 3 0 0 0 6 5c0 .35.06.69.17 1H3a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1v9a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-9a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1zM15 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0zm-6 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0zM4 9h7v2H4V9zm15 11H5v-9h6v9h2v-9h6v9zm1-11h-7V9h7v2z',
+        bank:     'M11 2 2 7v2h20V7l-9-5h-2zm-7 9v8h2v-8H4zm6 0v8h2v-8h-2zm6 0v8h2v-8h-2zm-9 9v2h16v-2H7z',
+        chart:    'M3 21h18v-2H3v2zM5 17h2v-7H5v7zm4 0h2V8H9v9zm4 0h2v-5h-2v5zm4 0h2V6h-2v11z',
+        school:   'M5 13.18v4L12 21l7-3.82v-4L12 17 5 13.18zM12 3 1 9l11 6 9-4.91V17h2V9L12 3z',
+        help:     'M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm0-14c-2.21 0-4 1.79-4 4h2a2 2 0 1 1 4 0c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z',
+        user:     'M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-3 0-9 1.5-9 4.5V21h18v-2.5c0-3-6-4.5-9-4.5z',
+        plane:    'M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5l8 2.5z',
+        tag:      'M21.41 11.58 12.42 2.59A2 2 0 0 0 11 2H4a2 2 0 0 0-2 2v7c0 .55.22 1.05.59 1.41l8.99 8.99a2 2 0 0 0 2.83 0l7-7a2 2 0 0 0 0-2.82zM5.5 7A1.5 1.5 0 1 1 7 5.5 1.5 1.5 0 0 1 5.5 7z',
+        paw:      'M11 13c1.65 0 3-1.35 3-3s-1.35-3-3-3-3 1.35-3 3 1.35 3 3 3zm-7 0c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm14 0c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm-3 4c0-2.21-2.69-4-6-4s-6 1.79-6 4v3h12v-3z',
+        device:   'M21 14H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h18a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1zm-9 4 7 4H5l7-4z',
+        pot:      'M19 8h-1V3H6v5H5a3 3 0 0 0-3 3v3a3 3 0 0 0 3 3h1v3h12v-3h1a3 3 0 0 0 3-3v-3a3 3 0 0 0-3-3zM8 5h8v3H8V5zm10 14H6v-2h12v2zm2-5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v3z',
+        brush:    'M7 14a3 3 0 0 0-3 3c0 1.31-1.16 2-2 2 .92 1.22 2.49 2 4 2a4 4 0 0 0 4-4 3 3 0 0 0-3-3zm13.71-9.37-1.34-1.34a1 1 0 0 0-1.41 0L9 12.25 11.75 15l8.96-8.96a1 1 0 0 0 0-1.41z',
+        washer:   'M19 1H5C3.9 1 3 1.9 3 3v18c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V3c0-1.1-.9-2-2-2zM7.5 4a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3zm11.5 0h-1.5v3H19V4zM12 20a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+        tent:     'M12 3 2 21h7l3-7 3 7h7L12 3z',
+        kit:      'M20 6h-4V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zM10 4h4v2h-4V4zm6 11h-3v3h-2v-3H8v-2h3v-3h2v3h3v2z',
+        shoe:     'M2 17h20v3H2v-3zm2-1c0-2 2-4 4-5 .5-.25 1.4-.5 1.5-1 .15-.7-.5-1-.5-2 0-.6.4-1 1-1h2c.6 0 1 .4 1 1 0 1-.5 1.3-.5 2 .1.5 1 .75 1.5 1 2 1 4 3 4 5H4z',
+        more:     'M6 14a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm6 0a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm6 0a2 2 0 1 1 0-4 2 2 0 0 1 0 4z',
+        card:     'M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4H4V6h16v2zm0 10H4v-6h16v6z',
+        food:     'M11 9H9V2H7v7H5V2H3v7c0 2.12 1.66 3.84 3.75 3.97V22h2.5v-9.03C11.34 12.84 13 11.12 13 9V2h-2v7zm5-3v8h2.5v8H21V2c-2.76 0-5 2.24-5 4z',
+        restaurant:'M11 9H9V2H7v7H5V2H3v7c0 2.12 1.66 3.84 3.75 3.97V22h2.5v-9.03C11.34 12.84 13 11.12 13 9V2h-2v7zm5-3v8h2.5v8H21V2c-2.76 0-5 2.24-5 4z',
+        gas:      'M19.77 7.23l.01-.01-3.72-3.72L15 4.56l2.11 2.11c-.94.36-1.61 1.26-1.61 2.33 0 1.38 1.12 2.5 2.5 2.5.36 0 .69-.08 1-.21v7.21c0 .55-.45 1-1 1s-1-.45-1-1V14c0-1.1-.9-2-2-2h-1V5c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v16h10v-7.5h1.5v5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V9c0-.69-.28-1.32-.73-1.77zM12 10H6V5h6v5zm6 0c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1z',
+        phone:    'M6.62 10.79a15.15 15.15 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.57.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.4 21 3 13.6 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1.02l-2.2 2.2z',
+        wifi:     'M1 9l2 2a12.88 12.88 0 0 1 18 0l2-2C16.73 2.99 7.27 2.99 1 9zm8 8l3 3 3-3a4.24 4.24 0 0 0-6 0zm-4-4l2 2a7.07 7.07 0 0 1 10 0l2-2C15.14 9.14 8.87 9.14 5 13z',
+        music:    'M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z',
+        heart:    'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z',
+        baby:     'M12 2a5 5 0 0 0-5 5v1H5a2 2 0 0 0-2 2v3a7 7 0 0 0 6 6.92V22h2v-2.08A7 7 0 0 0 17 13v-3a2 2 0 0 0-2-2h-2V7a3 3 0 0 1 6 0h2a5 5 0 0 0-5-5zM8 14a1 1 0 1 1 0-2 1 1 0 0 1 0 2zm8 0a1 1 0 1 1 0-2 1 1 0 0 1 0 2z',
+        bus:      'M4 16c0 .88.39 1.67 1 2.22V20a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1h8v1a1 1 0 0 0 1 1h1a1 1 0 0 0 1-1v-1.78c.61-.55 1-1.34 1-2.22V6c0-3.5-3.58-4-8-4s-8 .5-8 4v10zm3.5 1a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm9 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zM18 10H6V6h12v4z',
+        train:    'M12 2c-4 0-8 .5-8 4v9.5C4 17.43 5.57 19 7.5 19L6 20.5V21h12v-.5L16.5 19c1.93 0 3.5-1.57 3.5-3.5V6c0-3.5-3.58-4-8-4zM7.5 17a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm9 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zM18 10H6V6h12v4z',
+        film:     'M18 4v1h-2V4H8v1H6V4H4v16h2v-1h2v1h8v-1h2v1h2V4h-2zM8 17H6v-2h2v2zm0-4H6v-2h2v2zm0-4H6V7h2v2zm10 8h-2v-2h2v2zm0-4h-2v-2h2v2zm0-4h-2V7h2v2z',
+        gym:      'M20.57 14.86l-1.43-1.43 2.12-2.12-3.54-3.54-2.12 2.12-1.43-1.43 2.12-2.12-1.41-1.41-6.36 6.36 1.41 1.41 2.12-2.12 1.43 1.43-2.12 2.12 3.54 3.54 2.12-2.12 1.43 1.43 1.41-1.41-2.12-2.12 1.43 1.43 1.41-1.41zM7 5.62L5.62 7 8.5 9.88 10 8.38 7 5.62zM16.5 14.12L14 16.62 16.88 19.5 18.38 18l-1.88-1.88z',
+        pill:     'M4.22 11.29l6.36-6.36a4 4 0 0 1 5.66 5.66l-6.36 6.36a4 4 0 1 1-5.66-5.66zm1.41 1.41a2 2 0 0 0 2.83 2.83l.95-.95-2.83-2.83-.95.95zm7.78-7.78l-.95.95 2.83 2.83.95-.95a2 2 0 0 0-2.83-2.83z',
+        scissors: 'M9.64 7.64c.23-.5.36-1.05.36-1.64 0-2.21-1.79-4-4-4S2 3.79 2 6s1.79 4 4 4c.59 0 1.14-.13 1.64-.36L10 12l-2.36 2.36C7.14 14.13 6.59 14 6 14c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4c0-.59-.13-1.14-.36-1.64L12 14l7 7h3v-1L9.64 7.64zM6 8c-1.1 0-2-.89-2-2s.9-2 2-2 2 .89 2 2-.9 2-2 2zm0 12c-1.1 0-2-.89-2-2s.9-2 2-2 2 .89 2 2-.9 2-2 2zm6-7.5c-.28 0-.5-.22-.5-.5s.22-.5.5-.5.5.22.5.5-.22.5-.5.5zM19 3l-6 6 2 2 7-7V3z',
+        key:      'M12.65 10A5.99 5.99 0 0 0 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6a5.99 5.99 0 0 0 5.65-4H17v4h4v-4h2v-4H12.65zM7 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z',
+        lock:     'M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V10a2 2 0 0 0-2-2zM9 6c0-1.66 1.34-3 3-3s3 1.34 3 3v2H9V6zm3 11a2 2 0 1 1 0-4 2 2 0 0 1 0 4z',
+        globe:    'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1a2 2 0 0 0 2 2v1.93zm6.9-2.54A1.99 1.99 0 0 0 16 16h-1v-3a1 1 0 0 0-1-1H8v-2h2a1 1 0 0 0 1-1V7h2a2 2 0 0 0 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z',
+        bolt:     'M11 21h-1l1-7H7.5c-.58 0-.57-.32-.38-.66.19-.34.05-.08.07-.12C10.07 9.06 12.5 5 12.5 5h1l-1 7h3.5c.49 0 .56.33.47.51l-.07.15C12.96 17.55 11 21 11 21z',
+        leaf:     'M17 8C8 10 5.9 16.17 3.82 21.34l1.89.66.95-2.3c.10.0.0.5.34.01C19 20 22 3 22 3c-1 2-8 2.25-13 3.25S2 11.5 2 13.5s1.75 3.75 1.75 3.75C7 8 17 8 17 8z',
+        water:    'M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0L12 2.69z',
+        fire:     'M13.5.67s.74 2.65.74 4.8c0 2.06-1.35 3.73-3.41 3.73-2.07 0-3.63-1.67-3.63-3.73l.03-.36C5.21 7.51 4 10.62 4 14c0 4.42 3.58 8 8 8s8-3.58 8-8C20 8.61 17.41 3.8 13.5.67zM11.71 19c-1.78 0-3.22-1.4-3.22-3.14 0-1.62 1.05-2.76 2.81-3.12 1.77-.36 3.6-1.21 4.62-2.58.39 1.29.59 2.65.59 4.04 0 2.65-2.15 4.8-4.8 4.8z',
+        star:     'M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
+        bell:     'M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6V11c0-3.07-1.64-5.64-4.5-6.32V4a1.5 1.5 0 0 0-3 0v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z',
+        trophy:   'M19 5h-2V3H7v2H5a2 2 0 0 0-2 2v1c0 2.55 1.92 4.63 4.39 4.94A5.01 5.01 0 0 0 11 15.9V19H7v2h10v-2h-4v-3.1a5.01 5.01 0 0 0 3.61-2.96C19.08 12.63 21 10.55 21 8V7a2 2 0 0 0-2-2zM5 8V7h2v3.82A3.01 3.01 0 0 1 5 8zm14 0c0 1.29-.78 2.4-1.89 2.82V7H19v1z',
+        target:   'M12 2C6.49 2 2 6.49 2 12s4.49 10 10 10 10-4.49 10-10S17.51 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6zm0 10c-2.21 0-4-1.79-4-4s1.79-4 4-4 4 1.79 4 4-1.79 4-4 4zm0-6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z',
+        group:    'M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z',
+        tv:       'M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 1.99-.9 1.99-2L23 5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z',
+        bike:     'M15.5 5.5c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zM5 12c-2.8 0-5 2.2-5 5s2.2 5 5 5 5-2.2 5-5-2.2-5-5-5zm0 8.5c-1.9 0-3.5-1.6-3.5-3.5s1.6-3.5 3.5-3.5 3.5 1.6 3.5 3.5-1.6 3.5-3.5 3.5zm5.8-10l2.4-2.4.8.8c1.3 1.3 3 2.1 5.1 2.1V9c-1.5 0-2.7-.6-3.6-1.5l-1.9-1.9c-.5-.4-1-.6-1.6-.6s-1.1.2-1.4.6L7.8 8.4c-.4.4-.6.9-.6 1.4 0 .6.2 1.1.6 1.4L11 14v5h2v-6.2l-2.2-2.3zM19 12c-2.8 0-5 2.2-5 5s2.2 5 5 5 5-2.2 5-5-2.2-5-5-5zm0 8.5c-1.9 0-3.5-1.6-3.5-3.5s1.6-3.5 3.5-3.5 3.5 1.6 3.5 3.5-1.6 3.5-3.5 3.5z',
+        work:     'M20 6h-4V4c0-1.11-.89-2-2-2h-4c-1.11 0-2 .89-2 2v2H4c-1.11 0-1.99.89-1.99 2L2 19c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-6 0h-4V4h4v2z',
+        house:    'M12 3L2 12h3v8h6v-6h2v6h6v-8h3L12 3zm5 15h-2v-6H9v6H7v-7.81l5-4.5 5 4.5V18z',
+        piggy:    'M19.83 7.5l-2.27-2.27c.07-.42.18-.81.18-1.23 0-1.66-1.34-3-3-3-.48 0-.94.12-1.36.32L12.28 0H9.5v2.5C6.47 2.5 4 4.97 4 8v2.5H2v3h2.25c.41 2.66 2.3 4.84 4.75 5.66V22h6v-2.84c1.7-.57 3.14-1.82 4.04-3.41l1.46 1.46L22 15.83 19.83 7.5zM16 14c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-2.5-6.5c0 .83-.67 1.5-1.5 1.5s-1.5-.67-1.5-1.5.67-1.5 1.5-1.5 1.5.67 1.5 1.5z',
+        receipt:  'M18 17H6v-2h12v2zm0-4H6v-2h12v2zm0-4H6V7h12v2zM3 22l1.5-1.5L6 22l1.5-1.5L9 22l1.5-1.5L12 22l1.5-1.5L15 22l1.5-1.5L18 22l1.5-1.5L21 22V2l-1.5 1.5L18 2l-1.5 1.5L15 2l-1.5 1.5L12 2l-1.5 1.5L9 2 7.5 3.5 6 2 4.5 3.5 3 2v20z',
+        coin:     'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1.41 16.09V20h-2.67v-1.93c-1.71-.36-3.16-1.46-3.27-3.4h1.96c.1 1.05.82 1.87 2.65 1.87 1.96 0 2.4-.98 2.4-1.59 0-.83-.44-1.61-2.67-2.14-2.48-.6-4.18-1.62-4.18-3.67 0-1.72 1.39-2.84 3.11-3.21V4h2.67v1.95c1.86.45 2.79 1.86 2.85 3.39H14.3c-.05-1.11-.64-1.87-2.22-1.87-1.5 0-2.4.68-2.4 1.64 0 .84.65 1.39 2.67 1.91s4.18 1.39 4.18 3.91c-.01 1.83-1.38 2.83-3.12 3.16z'
     };
 
-    const ALL_ICON_KEYS = ['home','cart','gamepad','car','coffee','health','shirt','book','wallet','gift','bank','chart','school','help','user','plane','tag','paw','device','pot','brush','washer','tent','kit','shoe','more','card'];
+    // Sempre todos os ícones definidos em ICONS (fonte única da biblioteca)
+    const ALL_ICON_KEYS = Object.keys(ICONS);
 
-    const COLORS = ['#f5c84a','#ef5350','#3a86ff','#7da987','#3FBF67','#3a86ff','#ec4899','#a855f7','#14b8a6','#f08a3a','#6c8eef','#9bb4a7'];
+    const COLORS = ['#c6934b','#ef5350','#3d5afe','#78d68c','#85c1ff','#ffad60','#ec4899','#a855f7','#489e9e','#f08a3a','#6c8eef','#9aa3b5'];
+
+    const THEME_KEY = 'fm_theme';
+    function getTheme() {
+        const t = document.documentElement.getAttribute('data-theme');
+        return t === 'light' ? 'light' : 'dark';
+    }
+    function appIconForTheme(theme) {
+        return theme === 'light' ? 'icons/icon-light.jpg' : 'icons/icon-dark.jpg';
+    }
+    function setAppIcons(theme) {
+        const href = appIconForTheme(theme) + '?v=' + theme;
+        let fav = document.getElementById('app-favicon');
+        if (!fav) {
+            fav = document.querySelector('link[rel="icon"]');
+            if (fav) fav.id = 'app-favicon';
+        }
+        if (!fav) {
+            fav = document.createElement('link');
+            fav.id = 'app-favicon';
+            fav.rel = 'icon';
+            fav.type = 'image/jpeg';
+            document.head.appendChild(fav);
+        }
+        fav.type = 'image/jpeg';
+        fav.href = href;
+
+        let touch = document.getElementById('app-touch-icon');
+        if (!touch) {
+            touch = document.querySelector('link[rel="apple-touch-icon"]');
+            if (touch) touch.id = 'app-touch-icon';
+        }
+        if (!touch) {
+            touch = document.createElement('link');
+            touch.id = 'app-touch-icon';
+            touch.rel = 'apple-touch-icon';
+            document.head.appendChild(touch);
+        }
+        touch.href = href;
+    }
+    function applyTheme(theme) {
+        const t = theme === 'light' ? 'light' : 'dark';
+        document.documentElement.setAttribute('data-theme', t);
+        try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
+        const meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', t === 'light' ? '#eef0f3' : '#121418');
+        setAppIcons(t);
+        const toggle = document.getElementById('toggle-theme');
+        if (toggle) toggle.checked = t === 'light';
+    }
+    function initTheme() {
+        let t = 'dark';
+        try {
+            const saved = localStorage.getItem(THEME_KEY);
+            if (saved === 'light' || saved === 'dark') t = saved;
+        } catch (e) {}
+        applyTheme(t);
+    }
 
     const $ = (sel, root) => (root || document).querySelector(sel);
     const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
@@ -84,7 +174,7 @@
     function catIconHTML(category, opts) {
         const cls = (opts && opts.className) || '';
         const sm = opts && opts.sm ? 'sm' : '';
-        return `<span class="cat-icon ${sm} ${cls}" style="background:${(category && category.color) || '#3FBF67'}">${iconHTML((category && category.icon) || 'help', sm ? 18 : 22)}</span>`;
+        return `<span class="cat-icon ${sm} ${cls}" style="background:${(category && category.color) || '#78d68c'}">${iconHTML((category && category.icon) || 'help', sm ? 18 : 22)}</span>`;
     }
 
     function toast(msg) {
@@ -141,11 +231,11 @@
             purchaseDate: null
         },
         // category form
-        catForm: { id: null, name: '', type: 'expense', icon: 'help', color: '#3FBF67', budget: null },
+        catForm: { id: null, name: '', type: 'expense', icon: 'help', color: '#78d68c', budget: null },
         // member form
-        memForm: { id: null, name: '', icon: 'user', color: '#3FBF67' },
+        memForm: { id: null, name: '', icon: 'user', color: '#78d68c' },
         // credit card form
-        cardForm: { id: null, name: '', dueDay: 15, closingDay: 11, color: '#3a86ff' },
+        cardForm: { id: null, name: '', dueDay: 15, closingDay: 11, color: '#3d5afe' },
         // dashboard period
         period: 'month',
         periodAnchor: new Date(), // ponto de referência para nav anterior/próximo
@@ -164,6 +254,7 @@
     // ============== Boot ==============
     async function boot() {
         try {
+            initTheme();
             await FinDB.init();
             wireAuthEvents();
             setupSyncDot();
@@ -630,7 +721,7 @@
         const id = await FinDB.getCurrentFamilyId();
         const list = await FinDB.listFamilies();
         const cur = list.find(f => f.id === id);
-        $('#drawer-family-name').textContent = cur ? cur.name : 'FinManager';
+        $('#drawer-family-name').textContent = cur ? cur.name : 'FIN';
     }
 
     // ============== Navegação entre screens ==============
@@ -757,7 +848,7 @@
             const len = (c.total / total) * C;
             const off = -acc;
             const path = `<circle class="donut-segment" cx="100" cy="100" r="${r}"
-                stroke="${c.color || '#3FBF67'}"
+                stroke="${c.color || '#78d68c'}"
                 stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}"
                 stroke-dashoffset="${off.toFixed(2)}" />`;
             segs.insertAdjacentHTML('beforeend', path);
@@ -847,7 +938,7 @@
             const row = document.createElement('div');
             row.className = 'row-item transaction-row';
             row.innerHTML = `
-                ${catIconHTML(cat || { color: '#4a5751', icon: 'help' })}
+                ${catIconHTML(cat || { color: 'var(--muted-icon)', icon: 'help' })}
                 <div>
                     <div class="name">${escapeHTML((cat && cat.name) || 'Sem categoria')}${instBadge}${splitBadge}</div>
                     <div class="meta">${escapeHTML(metaParts.join(' · '))}</div>
@@ -947,9 +1038,9 @@
         const more = document.createElement('button');
         more.type = 'button';
         more.className = 'cat-tile';
-        more.innerHTML = `<span class="cat-icon" style="background:#9aa099">${iconHTML('more')}</span><span>Mais</span>`;
+        more.innerHTML = `<span class="cat-icon" style="background:var(--muted-icon)">${iconHTML('more')}</span><span>Mais</span>`;
         more.addEventListener('click', () => {
-            state.catForm = { id: null, name: '', type: f.type, icon: 'help', color: '#3FBF67', budget: null };
+            state.catForm = { id: null, name: '', type: f.type, icon: 'help', color: '#78d68c', budget: null };
             openCategoryForm();
         });
         grid.appendChild(more);
@@ -1072,7 +1163,7 @@
         none.className = 'picker-row' + (!state.txForm.creditCardId ? ' selected' : '');
         none.innerHTML = `
             <span class="radio-dot"></span>
-            <span class="cat-icon sm" style="background:#4a5751">${iconHTML('wallet', 18)}</span>
+            <span class="cat-icon sm" style="background:var(--muted-icon)">${iconHTML('wallet', 18)}</span>
             <div><div class="name">À vista / sem cartão</div></div>
             <div></div>`;
         none.addEventListener('click', () => {
@@ -1096,7 +1187,7 @@
             row.className = 'picker-row' + (state.txForm.creditCardId === c.id ? ' selected' : '');
             row.innerHTML = `
                 <span class="radio-dot"></span>
-                <span class="cat-icon sm" style="background:${c.color || '#3a86ff'}">${iconHTML(c.icon || 'card', 18)}</span>
+                <span class="cat-icon sm" style="background:${c.color || '#3d5afe'}">${iconHTML(c.icon || 'card', 18)}</span>
                 <div>
                     <div class="name">${escapeHTML(c.name)}</div>
                     <div class="muted small">Fecha dia ${c.closing_day} · Vence dia ${c.due_day}</div>
@@ -1216,7 +1307,7 @@
             row.className = 'split-row' + (s.checked ? ' checked' : '');
             const inputDisabled = f.splitMode !== 'percent' ? 'disabled' : '';
             row.innerHTML = `
-                <span class="cat-icon" style="background:${m.color || '#3FBF67'};width:32px;height:32px">${iconHTML(m.icon || 'user', 18)}</span>
+                <span class="cat-icon" style="background:${m.color || '#78d68c'};width:32px;height:32px">${iconHTML(m.icon || 'user', 18)}</span>
                 <div>
                     <div class="name">${escapeHTML(m.name)}</div>
                     <div class="muted" style="font-size:12px">
@@ -1269,7 +1360,7 @@
             row.className = 'row-item';
             const balance = FinDB.tx.balance(m.id, {});
             row.innerHTML = `
-                <span class="cat-icon" style="background:${m.color || '#3FBF67'}">${iconHTML(m.icon || 'user', 22)}</span>
+                <span class="cat-icon" style="background:${m.color || '#78d68c'}">${iconHTML(m.icon || 'user', 22)}</span>
                 <div class="name">${escapeHTML(m.name)}</div>
                 <div class="pct"></div>
                 <div class="amt">${fmtBRL(balance)}</div>`;
@@ -1282,17 +1373,17 @@
         const mem = state.memForm;
         if (id) {
             const m = FinDB.members.list().find(x => x.id === id);
-            mem.id = m.id; mem.name = m.name; mem.icon = m.icon || 'user'; mem.color = m.color || '#3FBF67';
+            mem.id = m.id; mem.name = m.name; mem.icon = m.icon || 'user'; mem.color = m.color || '#78d68c';
             $('#account-form-title').textContent = 'Editar membro';
             $('#btn-account-delete').hidden = false;
         } else {
-            mem.id = null; mem.name = ''; mem.icon = 'user'; mem.color = '#3FBF67';
+            mem.id = null; mem.name = ''; mem.icon = 'user'; mem.color = '#78d68c';
             $('#account-form-title').textContent = 'Criar conta / membro';
             $('#btn-account-delete').hidden = true;
         }
         $('#account-name').value = mem.name;
         const refreshMemberPickers = () => {
-            renderIconGrid('#account-icon-grid', mem.icon, (k) => { mem.icon = k; refreshMemberPickers(); });
+            renderIconGrid('#account-icon-grid', mem.icon, (k) => { mem.icon = k; refreshMemberPickers(); }, mem.color);
             renderColorRow('#account-color-row', mem.color, (c) => { mem.color = c; refreshMemberPickers(); });
         };
         refreshMemberPickers();
@@ -1335,7 +1426,7 @@
             const row = document.createElement('div');
             row.className = 'row-item';
             row.innerHTML = `
-                <span class="cat-icon" style="background:${c.color || '#3a86ff'}">${iconHTML(c.icon || 'card', 22)}</span>
+                <span class="cat-icon" style="background:${c.color || '#3d5afe'}">${iconHTML(c.icon || 'card', 22)}</span>
                 <div>
                     <div class="name">${escapeHTML(c.name)}</div>
                     <div class="meta">Fecha dia ${c.closing_day} · Vence dia ${c.due_day}</div>
@@ -1352,11 +1443,11 @@
         if (id) {
             const c = FinDB.cards.get(id);
             if (!c) return;
-            cf.id = c.id; cf.name = c.name; cf.dueDay = c.due_day; cf.closingDay = c.closing_day; cf.color = c.color || '#3a86ff';
+            cf.id = c.id; cf.name = c.name; cf.dueDay = c.due_day; cf.closingDay = c.closing_day; cf.color = c.color || '#3d5afe';
             $('#card-form-title').textContent = 'Editar cartão';
             $('#btn-card-delete').hidden = false;
         } else {
-            cf.id = null; cf.name = ''; cf.dueDay = 15; cf.closingDay = 11; cf.color = '#3a86ff';
+            cf.id = null; cf.name = ''; cf.dueDay = 15; cf.closingDay = 11; cf.color = '#3d5afe';
             $('#card-form-title').textContent = 'Novo cartão';
             $('#btn-card-delete').hidden = true;
         }
@@ -1425,13 +1516,13 @@
         if (id) {
             const c = FinDB.categories.list().find(x => x.id === id);
             cf.id = c.id; cf.name = c.name; cf.type = c.type;
-            cf.icon = c.icon || 'help'; cf.color = c.color || '#3FBF67'; cf.budget = c.budget;
+            cf.icon = c.icon || 'help'; cf.color = c.color || '#78d68c'; cf.budget = c.budget;
             $('#category-form-title').textContent = 'Editar categoria';
             $('#btn-category-delete').hidden = false;
         } else {
             cf.id = null;
             if (!cf.type) cf.type = 'expense';
-            cf.name = ''; cf.icon = 'help'; cf.color = '#3FBF67'; cf.budget = null;
+            cf.name = ''; cf.icon = 'help'; cf.color = '#78d68c'; cf.budget = null;
             $('#category-form-title').textContent = 'Criar categoria';
             $('#btn-category-delete').hidden = true;
         }
@@ -1440,7 +1531,7 @@
         $('#cat-budget-label').textContent = cf.type === 'income' ? 'Renda planejada' : 'Despesa planejada';
         $('#category-budget').value = cf.budget != null ? cf.budget : '';
         const refreshCatPickers = () => {
-            renderIconGrid('#category-icon-grid', cf.icon, (k) => { cf.icon = k; refreshCatPickers(); });
+            renderIconGrid('#category-icon-grid', cf.icon, (k) => { cf.icon = k; refreshCatPickers(); }, cf.color);
             renderColorRow('#category-color-row', cf.color, (c) => { cf.color = c; refreshCatPickers(); });
         };
         refreshCatPickers();
@@ -1473,14 +1564,19 @@
     }
 
     // ============== Icon / Color pickers ==============
-    function renderIconGrid(sel, current, onPick) {
+    function renderIconGrid(sel, current, onPick, color) {
         const root = $(sel);
+        if (!root) return;
         root.innerHTML = '';
         for (const k of ALL_ICON_KEYS) {
+            const selected = k === current;
             const tile = document.createElement('button');
             tile.type = 'button';
-            tile.className = 'cat-tile' + (k === current ? ' selected' : '');
-            tile.innerHTML = `<span class="cat-icon" style="background:rgba(255,255,255,.1);color:#fff">${iconHTML(k, 22)}</span>`;
+            tile.className = 'cat-tile' + (selected ? ' selected' : '');
+            tile.title = k;
+            const bg = selected && color ? color : 'var(--overlay-2)';
+            const fg = selected && color ? '#fff' : 'var(--text)';
+            tile.innerHTML = `<span class="cat-icon" style="background:${bg};color:${fg}">${iconHTML(k, 22)}</span>`;
             tile.addEventListener('click', () => onPick(k));
             root.appendChild(tile);
         }
@@ -1499,13 +1595,13 @@
         const more = document.createElement('button');
         more.type = 'button';
         more.className = 'color-dot';
-        more.style.background = '#9aa';
+        more.style.background = 'var(--muted-icon)';
         more.title = 'Mais cores';
         more.textContent = '+';
         more.addEventListener('click', () => {
             const inp = document.createElement('input');
             inp.type = 'color';
-            inp.value = current || '#3FBF67';
+            inp.value = current || '#78d68c';
             inp.addEventListener('change', () => onPick(inp.value));
             inp.click();
         });
@@ -1525,7 +1621,7 @@
         totalRow.dataset.pickId = 'total';
         totalRow.innerHTML = `
             <span class="radio-dot"></span>
-            <span class="cat-icon sm" style="background:#2a4a3a;color:#fff">${iconHTML('wallet', 18)}</span>
+            <span class="cat-icon sm" style="background:var(--muted-icon);color:#fff">${iconHTML('wallet', 18)}</span>
             <div><div class="name">Total</div></div>
             <div class="amount">${fmtBRL(totalAmount)}</div>`;
         list.appendChild(totalRow);
@@ -1537,7 +1633,7 @@
             row.dataset.pickId = m.id;
             row.innerHTML = `
                 <span class="radio-dot"></span>
-                <span class="cat-icon sm" style="background:${m.color || '#3FBF67'}">${iconHTML(m.icon || 'user', 18)}</span>
+                <span class="cat-icon sm" style="background:${m.color || '#78d68c'}">${iconHTML(m.icon || 'user', 18)}</span>
                 <div><div class="name">${escapeHTML(m.name)}</div></div>
                 <div class="amount">${fmtBRL(bal)}</div>`;
             list.appendChild(row);
@@ -1571,7 +1667,7 @@
             row.className = 'picker-row' + (state.txForm.payerId === m.id ? ' selected' : '');
             row.innerHTML = `
                 <span class="radio-dot"></span>
-                <span class="cat-icon sm" style="background:${m.color || '#3FBF67'}">${iconHTML(m.icon || 'user', 18)}</span>
+                <span class="cat-icon sm" style="background:${m.color || '#78d68c'}">${iconHTML(m.icon || 'user', 18)}</span>
                 <div><div class="name">${escapeHTML(m.name)}</div></div>
                 <div></div>`;
             row.addEventListener('click', () => {
@@ -1597,7 +1693,7 @@
             const row = document.createElement('div');
             row.className = 'row-item transaction-row';
             row.innerHTML = `
-                <span class="cat-icon" style="background:#2a4a3a;color:var(--primary-2)">${iconHTML('chart', 20)}</span>
+                <span class="cat-icon" style="background:var(--muted-icon);color:var(--primary-2)">${iconHTML('chart', 20)}</span>
                 <div>
                     <div class="name">${escapeHTML(t.from_name || '?')} → ${escapeHTML(t.to_name || '?')}</div>
                     <div class="meta">${parseISO(t.date).toLocaleDateString('pt-BR')}${t.comment ? ' · ' + escapeHTML(t.comment) : ''}</div>
@@ -1874,6 +1970,13 @@
             await FinDB.setAppSetting('hideBalance', state.hideBalance);
             renderHome();
         });
+        const themeToggle = $('#toggle-theme');
+        if (themeToggle) {
+            themeToggle.checked = getTheme() === 'light';
+            themeToggle.addEventListener('change', (e) => {
+                applyTheme(e.target.checked ? 'light' : 'dark');
+            });
+        }
 
         // history button
         $('#btn-history').addEventListener('click', () => {
@@ -1979,7 +2082,7 @@
             state.catTab = b.dataset.catTab; renderCategoriesScreen();
         }));
         $('#btn-add-category').addEventListener('click', () => {
-            state.catForm = { id: null, name: '', type: state.catTab, icon: 'help', color: '#3FBF67', budget: null };
+            state.catForm = { id: null, name: '', type: state.catTab, icon: 'help', color: '#78d68c', budget: null };
             openCategoryForm();
         });
         $$('input[name="cat-type"]').forEach(r => r.addEventListener('change', () => {

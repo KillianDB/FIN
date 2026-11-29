@@ -1,20 +1,44 @@
 <!DOCTYPE html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-theme="dark">
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
-    <meta name="theme-color" content="#0f1f1a" />
+    <meta name="theme-color" content="#121418" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="FinManager" />
-    <meta name="description" content="Gerenciador financeiro familiar — PWA offline" />
+    <meta name="apple-mobile-web-app-title" content="FIN" />
+    <meta name="description" content="FIN — gestão financeira familiar" />
+
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('fm_theme');
+                if (t !== 'light' && t !== 'dark') t = 'dark';
+                document.documentElement.setAttribute('data-theme', t);
+                var meta = document.querySelector('meta[name="theme-color"]');
+                if (meta) meta.setAttribute('content', t === 'light' ? '#eef0f3' : '#121418');
+                var icon = t === 'light' ? 'icons/icon-light.jpg' : 'icons/icon-dark.jpg';
+                document.write('<link rel="icon" id="app-favicon" type="image/jpeg" href="' + icon + '" />');
+                document.write('<link rel="apple-touch-icon" id="app-touch-icon" href="' + icon + '" />');
+            } catch (e) {
+                document.write('<link rel="icon" id="app-favicon" type="image/jpeg" href="icons/icon-dark.jpg" />');
+                document.write('<link rel="apple-touch-icon" id="app-touch-icon" href="icons/icon-dark.jpg" />');
+            }
+        })();
+    </script>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
     <link rel="manifest" href="manifest.json" />
-    <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
-    <link rel="apple-touch-icon" href="icons/icon.svg" />
+    <noscript>
+        <link rel="icon" type="image/jpeg" href="icons/icon-dark.jpg" />
+        <link rel="apple-touch-icon" href="icons/icon-dark.jpg" />
+    </noscript>
     <link rel="stylesheet" href="styles.css" />
 
-    <title>FinManager</title>
+    <title>FIN</title>
 </head>
 <body>
     <!-- ===========================
@@ -27,7 +51,7 @@
         ====================== -->
         <section id="screen-auth" class="screen auth-screen">
             <div class="auth-card">
-                <div class="auth-logo">FinManager</div>
+                <div class="auth-logo">FIN</div>
                 <div class="auth-sub">Gestão financeira familiar</div>
 
                 <div class="auth-tabs">
@@ -68,7 +92,7 @@
         ====================== -->
         <section id="screen-invite" class="screen auth-screen">
             <div class="auth-card">
-                <div class="auth-logo">FinManager</div>
+                <div class="auth-logo">FIN</div>
                 <div class="auth-sub">Convite para entrar em uma família</div>
                 <div id="invite-info" class="invite-info">Carregando convite…</div>
                 <div id="invite-error" class="invite-error" hidden></div>
@@ -328,26 +352,36 @@
         <aside id="drawer" class="drawer" aria-hidden="true">
             <div class="drawer-head">
                 <div class="drawer-avatar">
-                    <svg viewBox="0 0 24 24" width="36" height="36"><path fill="currentColor" d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-3 0-9 1.5-9 4.5V21h18v-2.5c0-3-6-4.5-9-4.5z"/></svg>
+                    <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="8" r="4"/></svg>
                 </div>
                 <div>
-                    <div class="drawer-title" id="drawer-family-name">FinManager</div>
+                    <div class="drawer-title" id="drawer-family-name">FIN</div>
                     <div class="drawer-sub">Gestão financeira familiar</div>
                 </div>
             </div>
             <nav class="drawer-nav">
-                <button data-nav="home"><span class="dn-icon">📊</span> Início</button>
-                <button data-nav="transactions"><span class="dn-icon">💸</span> Transações</button>
-                <button data-nav="accounts"><span class="dn-icon">👥</span> Contas / Família</button>
-                <button data-nav="cards"><span class="dn-icon">💳</span> Cartões</button>
-                <button data-nav="categories"><span class="dn-icon">🏷️</span> Categorias</button>
-                <button data-nav="family-manage"><span class="dn-icon">👨‍👩‍👧</span> Gerenciar família</button>
-                <button data-nav="families"><span class="dn-icon">🏠</span> Famílias (trocar)</button>
-                <button data-nav="export"><span class="dn-icon">⬇️</span> Exportar família (.db)</button>
-                <button data-nav="import"><span class="dn-icon">⬆️</span> Importar família (.db)</button>
-                <button data-nav="sync"><span class="dn-icon">🔄</span> Sincronizar agora</button>
-                <button data-nav="logout"><span class="dn-icon">🚪</span> Sair</button>
+                <button data-nav="home"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12l9-9 9 9"/><path d="M5 10v10h14V10"/></svg></span> Início</button>
+                <button data-nav="transactions"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 1v22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></span> Transações</button>
+                <button data-nav="accounts"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span> Contas / Família</button>
+                <button data-nav="cards"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg></span> Cartões</button>
+                <button data-nav="categories"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41 11.41 4.22A2 2 0 0 0 10 3.59H4a1 1 0 0 0-1 1v6c0 .53.21 1.04.59 1.41l9.18 9.18a2 2 0 0 0 2.83 0l5-5a2 2 0 0 0-.01-2.77z"/><circle cx="7.5" cy="7.5" r="1.5"/></svg></span> Categorias</button>
+                <button data-nav="family-manage"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span> Gerenciar família</button>
+                <button data-nav="families"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/></svg></span> Famílias (trocar)</button>
+                <button data-nav="export"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg></span> Exportar família (.db)</button>
+                <button data-nav="import"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9"/><path d="m7 14 5-5 5 5"/><path d="M5 3h14"/></svg></span> Importar família (.db)</button>
+                <button data-nav="sync"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-15.5-6.36"/><path d="M3 4v6h6"/><path d="M3 12a9 9 0 0 0 15.5 6.36"/><path d="M21 20v-6h-6"/></svg></span> Sincronizar agora</button>
+                <button data-nav="logout"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg></span> Sair</button>
             </nav>
+            <div class="drawer-theme">
+                <div class="drawer-theme-label">
+                    <span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></span>
+                    <span>Modo claro</span>
+                </div>
+                <label class="toggle" title="Alternar tema">
+                    <input type="checkbox" id="toggle-theme" />
+                    <span class="track"></span>
+                </label>
+            </div>
             <div class="drawer-foot" id="drawer-foot">PWA · SQLite · sync</div>
         </aside>
         <div id="drawer-backdrop" class="backdrop"></div>
@@ -539,7 +573,7 @@
             </div>
 
             <div class="field-label section-title">Ícone</div>
-            <div class="cat-grid" id="account-icon-grid"></div>
+            <div class="cat-grid scroll" id="account-icon-grid"></div>
 
             <div class="field-label section-title">Cor</div>
             <div class="color-row" id="account-color-row"></div>
@@ -591,7 +625,7 @@
             </div>
 
             <div class="field-label section-title">Ícones</div>
-            <div class="cat-grid" id="category-icon-grid"></div>
+            <div class="cat-grid scroll" id="category-icon-grid"></div>
 
             <div class="field-label section-title">Cor</div>
             <div class="color-row" id="category-color-row"></div>

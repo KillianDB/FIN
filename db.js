@@ -191,20 +191,20 @@
 
     // -------- Default seeds (categorias iniciais para familias novas) ----------
     const DEFAULT_EXPENSE_CATEGORIES = [
-        { name: 'Casa',                 icon: 'home',     color: '#f08a3a' },
-        { name: 'Compras de mercado',   icon: 'cart',     color: '#3FBF67' },
-        { name: 'Lazer',                icon: 'gamepad',  color: '#14b8a6' },
-        { name: 'Transporte',           icon: 'car',      color: '#3a86ff' },
+        { name: 'Casa',                 icon: 'home',     color: '#ffad60' },
+        { name: 'Compras de mercado',   icon: 'cart',     color: '#78d68c' },
+        { name: 'Lazer',                icon: 'gamepad',  color: '#489e9e' },
+        { name: 'Transporte',           icon: 'car',      color: '#3d5afe' },
         { name: 'Cafe',                 icon: 'coffee',   color: '#a855f7' },
         { name: 'Saude',                icon: 'health',   color: '#ec4899' },
-        { name: 'Roupas',               icon: 'shirt',    color: '#f5c84a' },
-        { name: 'Educacao',             icon: 'book',     color: '#6c8eef' }
+        { name: 'Roupas',               icon: 'shirt',    color: '#c6934b' },
+        { name: 'Educacao',             icon: 'book',     color: '#85c1ff' }
     ];
     const DEFAULT_INCOME_CATEGORIES = [
-        { name: 'Salario',  icon: 'wallet',  color: '#3a86ff' },
+        { name: 'Salario',  icon: 'wallet',  color: '#3d5afe' },
         { name: 'Presente', icon: 'gift',    color: '#ec4899' },
-        { name: 'Juros',    icon: 'bank',    color: '#3FBF67' },
-        { name: 'Outros',   icon: 'help',    color: '#3FBF67' }
+        { name: 'Juros',    icon: 'bank',    color: '#78d68c' },
+        { name: 'Outros',   icon: 'help',    color: '#78d68c' }
     ];
 
     // -------- Estado interno ----------
@@ -395,7 +395,7 @@
         const id = uid(); const ts = nowMs();
         run(
             `INSERT INTO members(id,family_id,name,icon,color,created_at,updated_at) VALUES (?,?,?,?,?,?,?)`,
-            [id, fid(), name, icon || 'user', color || '#3FBF67', ts, ts]
+            [id, fid(), name, icon || 'user', color || '#78d68c', ts, ts]
         );
         await persist();
         return one(`SELECT * FROM members WHERE id=?`, [id]);
@@ -403,7 +403,7 @@
     async function memberUpdate(id, { name, icon, color }) {
         run(
             `UPDATE members SET name=?, icon=?, color=?, updated_at=? WHERE id=?`,
-            [name, icon || 'user', color || '#3FBF67', nowMs(), id]
+            [name, icon || 'user', color || '#78d68c', nowMs(), id]
         );
         await persist();
     }
@@ -426,7 +426,7 @@
         const id = uid(); const ts = nowMs();
         run(
             `INSERT INTO categories(id,family_id,name,type,icon,color,budget,sort_order,created_at,updated_at) VALUES (?,?,?,?,?,?,?,0,?,?)`,
-            [id, fid(), name, type, icon || 'help', color || '#3FBF67', budget == null ? null : Number(budget), ts, ts]
+            [id, fid(), name, type, icon || 'help', color || '#78d68c', budget == null ? null : Number(budget), ts, ts]
         );
         await persist();
         return one(`SELECT * FROM categories WHERE id=?`, [id]);
@@ -434,7 +434,7 @@
     async function categoryUpdate(id, { name, type, icon, color, budget }) {
         run(
             `UPDATE categories SET name=?, type=?, icon=?, color=?, budget=?, updated_at=? WHERE id=?`,
-            [name, type, icon || 'help', color || '#3FBF67', budget == null ? null : Number(budget), nowMs(), id]
+            [name, type, icon || 'help', color || '#78d68c', budget == null ? null : Number(budget), nowMs(), id]
         );
         await persist();
     }
@@ -679,7 +679,7 @@
         run(
             `INSERT INTO credit_cards(id,family_id,name,due_day,closing_day,color,icon,created_at,updated_at)
              VALUES (?,?,?,?,?,?,?,?,?)`,
-            [id, fid(), name.trim(), d, c, color || '#3a86ff', icon || 'card', ts, ts]
+            [id, fid(), name.trim(), d, c, color || '#3d5afe', icon || 'card', ts, ts]
         );
         await persist();
         return cardGet(id);
@@ -691,7 +691,7 @@
         if (!Number.isInteger(c) || c < 1 || c > 31) throw new Error('Dia de virada da fatura invalido (1-31).');
         run(
             `UPDATE credit_cards SET name=?, due_day=?, closing_day=?, color=?, icon=?, updated_at=? WHERE id=?`,
-            [name.trim(), d, c, color || '#3a86ff', icon || 'card', nowMs(), id]
+            [name.trim(), d, c, color || '#3d5afe', icon || 'card', nowMs(), id]
         );
         await persist();
     }

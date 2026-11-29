@@ -2,7 +2,7 @@
  * Cache-first para o shell estatico e para o sql.js (CDN).
  * Network-only para /api/* (auth/sync/familias precisam ser sempre frescos).
  */
-const CACHE = 'finmanager-v6';
+const CACHE = 'fin-v8';
 const SQLJS_VERSION = '1.10.3';
 const SQLJS_BASE = `https://cdn.jsdelivr.net/npm/sql.js@${SQLJS_VERSION}/dist/`;
 
@@ -14,7 +14,8 @@ const SHELL = [
     './db.js',
     './auth.js',
     './manifest.json',
-    './icons/icon.svg',
+    './icons/icon-dark.jpg',
+    './icons/icon-light.jpg',
     SQLJS_BASE + 'sql-wasm.js',
     SQLJS_BASE + 'sql-wasm.wasm'
 ];

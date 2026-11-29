@@ -1,21 +1,35 @@
 {
-  "name": "FinManager — Gestão Financeira Familiar",
-  "short_name": "FinManager",
-  "description": "Aplicativo PWA para controle de despesas e renda familiar, com divisão entre membros, categorias, filtros por pessoa e por data. Funciona offline.",
+  "name": "FIN",
+  "short_name": "FIN",
+  "description": "FIN — controle de despesas e renda familiar, com divisão entre membros, categorias e sync. Funciona offline.",
   "start_url": "./",
   "id": "/",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0f1f1a",
-  "theme_color": "#0f1f1a",
+  "background_color": "#121418",
+  "theme_color": "#121418",
   "lang": "pt-BR",
   "icons": [
     {
-      "src": "icons/icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "icons/icon-dark.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
       "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-dark.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any",
+      "media": "(prefers-color-scheme: dark)"
+    },
+    {
+      "src": "icons/icon-light.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any",
+      "media": "(prefers-color-scheme: light)"
     }
   ]
 }
