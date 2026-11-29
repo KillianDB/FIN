@@ -16,7 +16,7 @@ PWA de gestão financeira familiar com:
 - **Frontend:** PWA estática (HTML + CSS + JS), `sql.js` (WebAssembly) para SQLite local, IndexedDB para persistir o `.db` por família, Service Worker para offline.
 - **Backend:** Vercel Serverless Functions em `/api/**.mjs` (Node 18+, ESM).
 - **Banco em nuvem:** [Turso](https://turso.tech) (libSQL/SQLite distribuído).
-- **Email:** [Resend](https://resend.com) (3k emails/mês grátis). Em dev, sem `RESEND_API_KEY`, os emails caem como dry-run no log do servidor.
+- **Email:** Gmail SMTP (`SMTP_*`) ou [Resend](https://resend.com). Sem nenhum dos dois, emails caem como dry-run no log do servidor.
 - **Auth:** sessão via cookie HttpOnly (`fm_session`), bcrypt para senhas, tokens aleatórios para magic-links e convites.
 
 ## Pré-requisitos
@@ -46,16 +46,31 @@ PWA de gestão financeira familiar com:
    npm run migrate
    ```
 
-## Configurar Resend (emails)
+## Configurar email (Gmail SMTP ou Resend)
+
+### Opção A — Gmail SMTP
+
+1. Na conta Google: **Segurança → Verificação em 2 etapas** (obrigatória).
+2. **Segurança → Senhas de app** → gerar uma senha para Email/Outro.
+3. Em `.env.local`:
+   ```
+   SMTP_HOST=smtp.gmail.com
+   SMTP_PORT=587
+   SMTP_USER=seuemail@gmail.com
+   SMTP_PASS=xxxx xxxx xxxx xxxx
+   EMAIL_FROM=FIN <seuemail@gmail.com>
+   ```
+   Use a **senha de app** (16 caracteres), não a senha normal do Gmail.
+
+### Opção B — Resend
 
 1. Conta grátis em https://resend.com.
 2. Gere uma **API Key** e (opcional) verifique seu domínio.
-3. Salve em `.env.local`:
+3. Em `.env.local`:
    ```
    RESEND_API_KEY=re_xxx
-   RESEND_FROM=FinManager <noreply@seudominio.com>
+   RESEND_FROM=FIN <noreply@seudominio.com>
    ```
-   Sem domínio próprio, dá para usar `onboarding@resend.dev` (limita destinatários no plano free).
 
 ## Variáveis de ambiente
 
@@ -65,8 +80,10 @@ Veja `.env.example`:
 |---------------------|-------------------------------------------------------------------------|
 | `TURSO_DATABASE_URL`| URL do banco Turso (`libsql://...`).                                    |
 | `TURSO_AUTH_TOKEN`  | Token de auth do Turso.                                                 |
-| `RESEND_API_KEY`    | API key do Resend. Sem ela, emails caem como dry-run no log.            |
-| `RESEND_FROM`       | Remetente (precisa estar em domínio verificado para uso real).          |
+| `SMTP_HOST/PORT/USER/PASS` | Gmail SMTP (`smtp.gmail.com` / `587`). Preferido se configurado. |
+| `EMAIL_FROM`        | Remetente (ex.: `FIN <seuemail@gmail.com>`).                            |
+| `RESEND_API_KEY`    | (Alternativa) API key do Resend.                                       |
+| `RESEND_FROM`       | (Alternativa) Remetente Resend.                                        |
 | `APP_URL`           | URL pública (`http://localhost:3000` em dev; `https://...` em prod).    |
 | `SESSION_COOKIE`    | (opcional) nome do cookie de sessão. Padrão `fm_session`.               |
 
@@ -190,7 +207,7 @@ vercel --prod       # deploy producao
 
 ## Troubleshooting
 
-- **Email do magic-link não chega:** verifique `RESEND_API_KEY` e `RESEND_FROM`. No plano free do Resend, alguns destinos só funcionam após verificar domínio. Em dev, o link aparece no log do `vercel dev`.
+- **Email do magic-link/convite não chega:** com Gmail, confira senha de app e `SMTP_*`. Com Resend, confira `RESEND_API_KEY`/`RESEND_FROM`. Em dev sem SMTP/Resend, o link aparece no log do `vercel dev`.
 - **"sem_acesso_a_familia":** sua sessão é de outro usuário. Saia e faça login com o email correto, ou peça um convite.
 - **Sync não acontece:** confirme que `vercel dev`/produção tem as env vars do Turso e que `npm run migrate` foi executado contra o **mesmo banco**.
 - **Conflito após uso offline:** quem salvou por último vence; reabra o app online por alguns segundos para puxar tudo.

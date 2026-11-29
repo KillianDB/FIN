@@ -1,11 +1,15 @@
 /**
- * Wrapper Resend. Se RESEND_API_KEY nao estiver configurada (dev), apenas
- * imprime no console (modo "dry-run"), o que permite testar localmente sem
- * mandar email de verdade.
+ * Envio de email.
+ * Prioridade:
+ *   1) SMTP (Gmail etc.) se SMTP_HOST + SMTP_USER + SMTP_PASS estiverem setados
+ *   2) Resend se RESEND_API_KEY estiver setada
+ *   3) Dry-run no console (dev)
  */
 import { Resend } from 'resend';
+import nodemailer from 'nodemailer';
 
 let _resend = null;
+let _smtp = null;
 
 function getResend() {
     if (_resend) return _resend;
@@ -15,20 +19,50 @@ function getResend() {
     return _resend;
 }
 
+function getSmtp() {
+    if (_smtp) return _smtp;
+    const host = process.env.SMTP_HOST;
+    const user = process.env.SMTP_USER;
+    const pass = process.env.SMTP_PASS;
+    if (!host || !user || !pass) return null;
+    const port = Number(process.env.SMTP_PORT || 587);
+    const secure = String(process.env.SMTP_SECURE || '').toLowerCase() === 'true' || port === 465;
+    _smtp = nodemailer.createTransport({
+        host,
+        port,
+        secure,
+        auth: { user, pass }
+    });
+    return _smtp;
+}
+
+function fromAddress() {
+    return process.env.EMAIL_FROM
+        || process.env.SMTP_FROM
+        || process.env.RESEND_FROM
+        || (process.env.SMTP_USER ? `FIN <${process.env.SMTP_USER}>` : 'FIN <onboarding@resend.dev>');
+}
+
 export async function sendEmail({ to, subject, html, text }) {
-    const from = process.env.RESEND_FROM || 'FIN <onboarding@resend.dev>';
+    const from = fromAddress();
+    const smtp = getSmtp();
+    if (smtp) {
+        const info = await smtp.sendMail({ from, to, subject, html, text });
+        return { ok: true, id: info.messageId, via: 'smtp' };
+    }
+
     const r = getResend();
     if (!r) {
-        console.log('\n[EMAIL DRY-RUN] RESEND_API_KEY nao configurada.');
+        console.log('\n[EMAIL DRY-RUN] Sem SMTP nem RESEND_API_KEY.');
         console.log('  to:', to);
         console.log('  subject:', subject);
         console.log('  text:', (text || '').slice(0, 500));
-        console.log('  --- (configure RESEND_API_KEY para enviar de verdade)\n');
+        console.log('  --- (configure SMTP_* ou RESEND_API_KEY)\n');
         return { ok: true, dryRun: true };
     }
     const out = await r.emails.send({ from, to, subject, html, text });
     if (out.error) throw new Error('email_falhou: ' + (out.error.message || JSON.stringify(out.error)));
-    return { ok: true, id: out.data && out.data.id };
+    return { ok: true, id: out.data && out.data.id, via: 'resend' };
 }
 
 const APP_URL = () => (process.env.APP_URL || 'http://localhost:3000').replace(/\/$/, '');
