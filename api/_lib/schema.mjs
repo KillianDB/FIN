@@ -2,7 +2,8 @@
  * Schema do Turso. Aplicado pelo script scripts/migrate.mjs.
  * Tabelas globais: users, sessions, magic_links, families, family_members, invites
  * Tabelas de dados (com family_id, updated_at, deleted_at para sync):
- *   members, categories, transactions, transaction_splits, tags, transaction_tags, transfers
+ *   members, categories, transactions, transaction_splits, tags, transaction_tags,
+ *   transfers, credit_cards
  */
 
 export const SCHEMA = `
@@ -108,21 +109,41 @@ CREATE TABLE IF NOT EXISTS categories (
 CREATE INDEX IF NOT EXISTS idx_categories_family ON categories(family_id, updated_at);
 
 CREATE TABLE IF NOT EXISTS transactions (
-    id          TEXT PRIMARY KEY,
-    family_id   TEXT NOT NULL,
-    type        TEXT NOT NULL CHECK(type IN ('expense','income')),
-    amount      REAL NOT NULL,
-    payer_id    TEXT NOT NULL,
-    category_id TEXT,
-    date        TEXT NOT NULL,
-    comment     TEXT,
-    created_at  INTEGER NOT NULL,
-    updated_at  INTEGER NOT NULL,
-    deleted_at  INTEGER,
+    id                   TEXT PRIMARY KEY,
+    family_id            TEXT NOT NULL,
+    type                 TEXT NOT NULL CHECK(type IN ('expense','income')),
+    amount               REAL NOT NULL,
+    payer_id             TEXT NOT NULL,
+    category_id          TEXT,
+    date                 TEXT NOT NULL,
+    comment              TEXT,
+    credit_card_id       TEXT,
+    installment_group_id TEXT,
+    installment_number   INTEGER,
+    installment_count    INTEGER,
+    purchase_date        TEXT,
+    created_at           INTEGER NOT NULL,
+    updated_at           INTEGER NOT NULL,
+    deleted_at           INTEGER,
     FOREIGN KEY (family_id) REFERENCES families(id)
 );
 CREATE INDEX IF NOT EXISTS idx_tx_family       ON transactions(family_id, updated_at);
 CREATE INDEX IF NOT EXISTS idx_tx_family_date  ON transactions(family_id, date);
+
+CREATE TABLE IF NOT EXISTS credit_cards (
+    id           TEXT PRIMARY KEY,
+    family_id    TEXT NOT NULL,
+    name         TEXT NOT NULL,
+    due_day      INTEGER NOT NULL,
+    closing_day  INTEGER NOT NULL,
+    color        TEXT,
+    icon         TEXT,
+    created_at   INTEGER NOT NULL,
+    updated_at   INTEGER NOT NULL,
+    deleted_at   INTEGER,
+    FOREIGN KEY (family_id) REFERENCES families(id)
+);
+CREATE INDEX IF NOT EXISTS idx_cards_family ON credit_cards(family_id, updated_at);
 
 CREATE TABLE IF NOT EXISTS transaction_splits (
     id              TEXT PRIMARY KEY,
@@ -179,9 +200,29 @@ CREATE INDEX IF NOT EXISTS idx_transfers_family ON transfers(family_id, updated_
 export const SYNC_TABLES = {
     members: ['id','family_id','name','icon','color','created_at','updated_at','deleted_at'],
     categories: ['id','family_id','name','type','icon','color','budget','sort_order','created_at','updated_at','deleted_at'],
-    transactions: ['id','family_id','type','amount','payer_id','category_id','date','comment','created_at','updated_at','deleted_at'],
+    transactions: [
+        'id','family_id','type','amount','payer_id','category_id','date','comment',
+        'credit_card_id','installment_group_id','installment_number','installment_count','purchase_date',
+        'created_at','updated_at','deleted_at'
+    ],
     transaction_splits: ['id','family_id','transaction_id','member_id','share','percent','updated_at','deleted_at'],
     tags: ['id','family_id','name','updated_at','deleted_at'],
     transaction_tags: ['id','family_id','transaction_id','tag_id','updated_at','deleted_at'],
-    transfers: ['id','family_id','from_member_id','to_member_id','amount','date','comment','created_at','updated_at','deleted_at']
+    transfers: ['id','family_id','from_member_id','to_member_id','amount','date','comment','created_at','updated_at','deleted_at'],
+    credit_cards: ['id','family_id','name','due_day','closing_day','color','icon','created_at','updated_at','deleted_at']
 };
+
+/** Colunas novas em tabelas ja existentes (migrate.mjs aplica via ALTER se faltarem). */
+export const SCHEMA_ALTERS = [
+    { table: 'transactions', column: 'credit_card_id',       ddl: 'TEXT' },
+    { table: 'transactions', column: 'installment_group_id', ddl: 'TEXT' },
+    { table: 'transactions', column: 'installment_number',   ddl: 'INTEGER' },
+    { table: 'transactions', column: 'installment_count',    ddl: 'INTEGER' },
+    { table: 'transactions', column: 'purchase_date',        ddl: 'TEXT' }
+];
+
+/** Indices que dependem de colunas adicionadas via ALTER — rodam depois dos ALTERs. */
+export const SCHEMA_POST_INDEXES = [
+    'CREATE INDEX IF NOT EXISTS idx_tx_card ON transactions(credit_card_id)',
+    'CREATE INDEX IF NOT EXISTS idx_tx_install_grp ON transactions(installment_group_id)'
+];

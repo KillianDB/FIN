@@ -86,17 +86,34 @@
             deleted_at INTEGER
         );
         CREATE TABLE IF NOT EXISTS transactions (
-            id          TEXT PRIMARY KEY,
-            family_id   TEXT NOT NULL,
-            type        TEXT NOT NULL CHECK(type IN ('expense','income')),
-            amount      REAL NOT NULL,
-            payer_id    TEXT NOT NULL,
-            category_id TEXT,
-            date        TEXT NOT NULL,
-            comment     TEXT,
-            created_at  INTEGER NOT NULL,
-            updated_at  INTEGER NOT NULL,
-            deleted_at  INTEGER
+            id                   TEXT PRIMARY KEY,
+            family_id            TEXT NOT NULL,
+            type                 TEXT NOT NULL CHECK(type IN ('expense','income')),
+            amount               REAL NOT NULL,
+            payer_id             TEXT NOT NULL,
+            category_id          TEXT,
+            date                 TEXT NOT NULL,
+            comment              TEXT,
+            credit_card_id       TEXT,
+            installment_group_id TEXT,
+            installment_number   INTEGER,
+            installment_count    INTEGER,
+            purchase_date        TEXT,
+            created_at           INTEGER NOT NULL,
+            updated_at           INTEGER NOT NULL,
+            deleted_at           INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS credit_cards (
+            id           TEXT PRIMARY KEY,
+            family_id    TEXT NOT NULL,
+            name         TEXT NOT NULL,
+            due_day      INTEGER NOT NULL,
+            closing_day  INTEGER NOT NULL,
+            color        TEXT,
+            icon         TEXT,
+            created_at   INTEGER NOT NULL,
+            updated_at   INTEGER NOT NULL,
+            deleted_at   INTEGER
         );
         CREATE TABLE IF NOT EXISTS transaction_splits (
             id             TEXT PRIMARY KEY,
@@ -140,23 +157,39 @@
         CREATE INDEX IF NOT EXISTS idx_tx_date     ON transactions(date);
         CREATE INDEX IF NOT EXISTS idx_tx_payer    ON transactions(payer_id);
         CREATE INDEX IF NOT EXISTS idx_tx_category ON transactions(category_id);
+        CREATE INDEX IF NOT EXISTS idx_tx_card     ON transactions(credit_card_id);
+        CREATE INDEX IF NOT EXISTS idx_tx_inst_grp ON transactions(installment_group_id);
         CREATE INDEX IF NOT EXISTS idx_split_tx    ON transaction_splits(transaction_id);
         CREATE INDEX IF NOT EXISTS idx_split_mem   ON transaction_splits(member_id);
         CREATE INDEX IF NOT EXISTS idx_tx_updated  ON transactions(updated_at);
         CREATE INDEX IF NOT EXISTS idx_mem_updated ON members(updated_at);
         CREATE INDEX IF NOT EXISTS idx_cat_updated ON categories(updated_at);
+        CREATE INDEX IF NOT EXISTS idx_card_updated ON credit_cards(updated_at);
     `;
 
     // Tabelas e colunas usadas no sync (precisam casar com api/_lib/schema.mjs SYNC_TABLES)
     const SYNC_TABLES = {
         members: ['id','family_id','name','icon','color','created_at','updated_at','deleted_at'],
         categories: ['id','family_id','name','type','icon','color','budget','sort_order','created_at','updated_at','deleted_at'],
-        transactions: ['id','family_id','type','amount','payer_id','category_id','date','comment','created_at','updated_at','deleted_at'],
+        transactions: [
+            'id','family_id','type','amount','payer_id','category_id','date','comment',
+            'credit_card_id','installment_group_id','installment_number','installment_count','purchase_date',
+            'created_at','updated_at','deleted_at'
+        ],
         transaction_splits: ['id','family_id','transaction_id','member_id','share','percent','updated_at','deleted_at'],
         tags: ['id','family_id','name','updated_at','deleted_at'],
         transaction_tags: ['id','family_id','transaction_id','tag_id','updated_at','deleted_at'],
-        transfers: ['id','family_id','from_member_id','to_member_id','amount','date','comment','created_at','updated_at','deleted_at']
+        transfers: ['id','family_id','from_member_id','to_member_id','amount','date','comment','created_at','updated_at','deleted_at'],
+        credit_cards: ['id','family_id','name','due_day','closing_day','color','icon','created_at','updated_at','deleted_at']
     };
+
+    const TX_EXTRA_COLUMNS = [
+        ['credit_card_id', 'TEXT'],
+        ['installment_group_id', 'TEXT'],
+        ['installment_number', 'INTEGER'],
+        ['installment_count', 'INTEGER'],
+        ['purchase_date', 'TEXT']
+    ];
 
     // -------- Default seeds (categorias iniciais para familias novas) ----------
     const DEFAULT_EXPENSE_CATEGORIES = [
@@ -261,9 +294,21 @@
         }
         // Garante que o schema mais novo esta aplicado mesmo em DBs antigos
         _db.run(SCHEMA_SQL);
+        ensureSchemaColumns();
         await setCurrentFamilyId(serverId);
         await upsertFamily({ id: serverId, name: (opts && opts.name) || 'Familia', role: opts && opts.role });
         return { seedDefaults: _seedDefaults };
+    }
+
+    /** Adiciona colunas novas em tabelas antigas (SQLite nao altera via CREATE IF NOT EXISTS). */
+    function ensureSchemaColumns() {
+        if (!_db) return;
+        const existing = rows(`PRAGMA table_info(transactions)`).map(c => c.name);
+        for (const [col, typ] of TX_EXTRA_COLUMNS) {
+            if (!existing.includes(col)) {
+                run(`ALTER TABLE transactions ADD COLUMN ${col} ${typ}`);
+            }
+        }
     }
 
     /** Aplica categorias padrao se a familia for nova e o pull nao trouxe nada. */
@@ -525,13 +570,24 @@
         return ((inc && inc.v) || 0) - ((exp && exp.v) || 0) + ((tIn && tIn.v) || 0) - ((tOut && tOut.v) || 0);
     }
 
-    async function txCreate({ type, amount, payerId, categoryId, date, comment, splits, tags }) {
+    async function txCreate({ type, amount, payerId, categoryId, date, comment, splits, tags,
+                              creditCardId, installmentGroupId, installmentNumber, installmentCount, purchaseDate }) {
         if (!payerId) throw new Error('Selecione quem pagou / recebeu (obrigatorio).');
         const id = uid(); const ts = nowMs();
         run(
-            `INSERT INTO transactions(id,family_id,type,amount,payer_id,category_id,date,comment,created_at,updated_at)
-             VALUES (?,?,?,?,?,?,?,?,?,?)`,
-            [id, fid(), type, Number(amount), payerId, categoryId || null, date, comment || null, ts, ts]
+            `INSERT INTO transactions(
+                id,family_id,type,amount,payer_id,category_id,date,comment,
+                credit_card_id,installment_group_id,installment_number,installment_count,purchase_date,
+                created_at,updated_at
+             ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            [
+                id, fid(), type, Number(amount), payerId, categoryId || null, date, comment || null,
+                creditCardId || null, installmentGroupId || null,
+                installmentNumber != null ? Number(installmentNumber) : null,
+                installmentCount != null ? Number(installmentCount) : null,
+                purchaseDate || null,
+                ts, ts
+            ]
         );
         if (Array.isArray(splits) && splits.length) {
             for (const s of splits) {
@@ -546,11 +602,23 @@
         return txGet(id);
     }
 
-    async function txUpdate(id, { type, amount, payerId, categoryId, date, comment, splits, tags }) {
+    async function txUpdate(id, { type, amount, payerId, categoryId, date, comment, splits, tags,
+                                  creditCardId, installmentGroupId, installmentNumber, installmentCount, purchaseDate }) {
         const ts = nowMs();
+        const cur = one(`SELECT * FROM transactions WHERE id=?`, [id]);
         run(
-            `UPDATE transactions SET type=?, amount=?, payer_id=?, category_id=?, date=?, comment=?, updated_at=? WHERE id=?`,
-            [type, Number(amount), payerId, categoryId || null, date, comment || null, ts, id]
+            `UPDATE transactions SET type=?, amount=?, payer_id=?, category_id=?, date=?, comment=?,
+                credit_card_id=?, installment_group_id=?, installment_number=?, installment_count=?, purchase_date=?,
+                updated_at=? WHERE id=?`,
+            [
+                type, Number(amount), payerId, categoryId || null, date, comment || null,
+                creditCardId !== undefined ? (creditCardId || null) : (cur && cur.credit_card_id),
+                installmentGroupId !== undefined ? (installmentGroupId || null) : (cur && cur.installment_group_id),
+                installmentNumber !== undefined ? (installmentNumber != null ? Number(installmentNumber) : null) : (cur && cur.installment_number),
+                installmentCount !== undefined ? (installmentCount != null ? Number(installmentCount) : null) : (cur && cur.installment_count),
+                purchaseDate !== undefined ? (purchaseDate || null) : (cur && cur.purchase_date),
+                ts, id
+            ]
         );
         // soft-delete dos splits antigos
         run(`UPDATE transaction_splits SET deleted_at=?, updated_at=? WHERE transaction_id=? AND deleted_at IS NULL`, [ts, ts, id]);
@@ -566,12 +634,219 @@
         await persist();
     }
 
-    async function txDelete(id) {
+    async function txDelete(id, { deleteGroup } = {}) {
         const ts = nowMs();
-        run(`UPDATE transaction_tags    SET deleted_at=?, updated_at=? WHERE transaction_id=? AND deleted_at IS NULL`, [ts, ts, id]);
-        run(`UPDATE transaction_splits  SET deleted_at=?, updated_at=? WHERE transaction_id=? AND deleted_at IS NULL`, [ts, ts, id]);
-        run(`UPDATE transactions        SET deleted_at=?, updated_at=? WHERE id=?`, [ts, ts, id]);
+        const tx = one(`SELECT * FROM transactions WHERE id=?`, [id]);
+        const ids = [];
+        if (deleteGroup && tx && tx.installment_group_id) {
+            const group = rows(
+                `SELECT id FROM transactions WHERE installment_group_id=? AND deleted_at IS NULL`,
+                [tx.installment_group_id]
+            );
+            for (const g of group) ids.push(g.id);
+        } else {
+            ids.push(id);
+        }
+        for (const tid of ids) {
+            run(`UPDATE transaction_tags    SET deleted_at=?, updated_at=? WHERE transaction_id=? AND deleted_at IS NULL`, [ts, ts, tid]);
+            run(`UPDATE transaction_splits  SET deleted_at=?, updated_at=? WHERE transaction_id=? AND deleted_at IS NULL`, [ts, ts, tid]);
+            run(`UPDATE transactions        SET deleted_at=?, updated_at=? WHERE id=?`, [ts, ts, tid]);
+        }
         await persist();
+        return { deleted: ids.length };
+    }
+
+    // ---- Credit cards + installments ----
+    function cardsList() {
+        return rows(`SELECT * FROM credit_cards WHERE deleted_at IS NULL ORDER BY name ASC`);
+    }
+    function cardGet(id) {
+        return one(`SELECT * FROM credit_cards WHERE id=? AND deleted_at IS NULL`, [id]);
+    }
+    async function cardCreate({ name, dueDay, closingDay, color, icon }) {
+        const d = Number(dueDay), c = Number(closingDay);
+        if (!name || !name.trim()) throw new Error('Informe o nome do cartao.');
+        if (!Number.isInteger(d) || d < 1 || d > 31) throw new Error('Dia de vencimento invalido (1-31).');
+        if (!Number.isInteger(c) || c < 1 || c > 31) throw new Error('Dia de virada da fatura invalido (1-31).');
+        const id = uid(); const ts = nowMs();
+        run(
+            `INSERT INTO credit_cards(id,family_id,name,due_day,closing_day,color,icon,created_at,updated_at)
+             VALUES (?,?,?,?,?,?,?,?,?)`,
+            [id, fid(), name.trim(), d, c, color || '#3a86ff', icon || 'card', ts, ts]
+        );
+        await persist();
+        return cardGet(id);
+    }
+    async function cardUpdate(id, { name, dueDay, closingDay, color, icon }) {
+        const d = Number(dueDay), c = Number(closingDay);
+        if (!name || !name.trim()) throw new Error('Informe o nome do cartao.');
+        if (!Number.isInteger(d) || d < 1 || d > 31) throw new Error('Dia de vencimento invalido (1-31).');
+        if (!Number.isInteger(c) || c < 1 || c > 31) throw new Error('Dia de virada da fatura invalido (1-31).');
+        run(
+            `UPDATE credit_cards SET name=?, due_day=?, closing_day=?, color=?, icon=?, updated_at=? WHERE id=?`,
+            [name.trim(), d, c, color || '#3a86ff', icon || 'card', nowMs(), id]
+        );
+        await persist();
+    }
+    async function cardDelete(id) {
+        const has = one(
+            `SELECT 1 AS x FROM transactions WHERE deleted_at IS NULL AND credit_card_id=? LIMIT 1`,
+            [id]
+        );
+        if (has) throw new Error('Existem compras neste cartao. Apague-as antes.');
+        const ts = nowMs();
+        run(`UPDATE credit_cards SET deleted_at=?, updated_at=? WHERE id=?`, [ts, ts, id]);
+        await persist();
+    }
+
+    /** Dia do mes limitado ao ultimo dia valido (ex.: 31 em fevereiro -> 28/29). */
+    function _clampDay(year, month0, day) {
+        const last = new Date(year, month0 + 1, 0).getDate();
+        return Math.min(day, last);
+    }
+    function _isoFromYMD(year, month0, day) {
+        const d = _clampDay(year, month0, day);
+        const m = String(month0 + 1).padStart(2, '0');
+        const dd = String(d).padStart(2, '0');
+        return `${year}-${m}-${dd}`;
+    }
+    function _addMonthsYMD(year, month0, day, n) {
+        const dt = new Date(year, month0 + n, 1);
+        return { year: dt.getFullYear(), month0: dt.getMonth(), day };
+    }
+
+    /**
+     * Calcula a data de vencimento da 1a parcela a partir da data da compra
+     * e dos dias de fechamento/vencimento do cartao.
+     * Regra: compra apos o dia de fechamento cai na proxima fatura.
+     * Se vencimento <= fechamento (ex.: fecha 25, vence 5), o vencimento
+     * fica no mes seguinte ao mes de fechamento.
+     */
+    function firstDueDate(purchaseDate, closingDay, dueDay) {
+        const parts = String(purchaseDate || '').split('-').map(Number);
+        let year = parts[0], month0 = (parts[1] || 1) - 1;
+        const day = parts[2] || 1;
+        const close = Number(closingDay);
+        const due = Number(dueDay);
+
+        if (day > close) {
+            const n = _addMonthsYMD(year, month0, day, 1);
+            year = n.year; month0 = n.month0;
+        }
+        if (due <= close) {
+            const n = _addMonthsYMD(year, month0, day, 1);
+            year = n.year; month0 = n.month0;
+        }
+        return _isoFromYMD(year, month0, due);
+    }
+
+    function installmentDueDates(purchaseDate, closingDay, dueDay, count) {
+        const first = firstDueDate(purchaseDate, closingDay, dueDay);
+        const parts = first.split('-').map(Number);
+        let year = parts[0], month0 = (parts[1] || 1) - 1;
+        const day = parts[2] || 1;
+        const out = [];
+        for (let i = 0; i < count; i++) {
+            const cur = _addMonthsYMD(year, month0, day, i);
+            out.push(_isoFromYMD(cur.year, cur.month0, day));
+        }
+        return out;
+    }
+
+    function splitInstallmentAmounts(total, count) {
+        const cents = Math.round(Number(total) * 100);
+        const n = Math.max(1, Number(count) || 1);
+        const base = Math.floor(cents / n);
+        const amounts = Array(n).fill(base);
+        let rem = cents - base * n;
+        for (let i = 0; i < rem; i++) amounts[i] += 1;
+        return amounts.map(c => c / 100);
+    }
+
+    /**
+     * Cria N despesas (uma por parcela) com datas = vencimentos da fatura.
+     * amount = valor TOTAL da compra. purchaseDate = dia da compra.
+     */
+    async function txCreateInstallments({
+        amount, payerId, categoryId, purchaseDate, comment, splits, tags,
+        creditCardId, installmentCount
+    }) {
+        if (!payerId) throw new Error('Selecione quem pagou (obrigatorio).');
+        if (!creditCardId) throw new Error('Selecione o cartao.');
+        const card = cardGet(creditCardId);
+        if (!card) throw new Error('Cartao nao encontrado.');
+        const count = Math.max(1, Math.min(48, Math.floor(Number(installmentCount) || 1)));
+        const total = Number(amount);
+        if (!(total > 0)) throw new Error('Informe um valor valido.');
+
+        const dates = installmentDueDates(purchaseDate, card.closing_day, card.due_day, count);
+        const amounts = splitInstallmentAmounts(total, count);
+        const groupId = uid();
+        const created = [];
+
+        // Evita persist() N vezes: cria tudo e persiste uma vez no final
+        const ts = nowMs();
+        const familyId = fid();
+        for (let i = 0; i < count; i++) {
+            const id = uid();
+            const amt = amounts[i];
+            run(
+                `INSERT INTO transactions(
+                    id,family_id,type,amount,payer_id,category_id,date,comment,
+                    credit_card_id,installment_group_id,installment_number,installment_count,purchase_date,
+                    created_at,updated_at
+                 ) VALUES (?,?, 'expense', ?,?,?,?,?,?,?,?,?,?,?,?)`,
+                [
+                    id, familyId, amt, payerId, categoryId || null, dates[i], comment || null,
+                    creditCardId, groupId, i + 1, count, purchaseDate,
+                    ts, ts
+                ]
+            );
+            if (Array.isArray(splits) && splits.length) {
+                for (const s of splits) {
+                    const share = Math.round((Number(s.share) / total) * amt * 100) / 100;
+                    run(
+                        `INSERT INTO transaction_splits(id,family_id,transaction_id,member_id,share,percent,updated_at) VALUES (?,?,?,?,?,?,?)`,
+                        [uid(), familyId, id, s.memberId, share, s.percent != null ? Number(s.percent) : null, ts]
+                    );
+                }
+            }
+            // tags sem await persist intermediario
+            for (const raw of (tags || [])) {
+                const name = String(raw || '').trim();
+                if (!name) continue;
+                let t = one(`SELECT * FROM tags WHERE name=? AND deleted_at IS NULL`, [name]);
+                if (!t) {
+                    const tid = uid();
+                    run(`INSERT INTO tags(id,family_id,name,updated_at) VALUES(?,?,?,?)`, [tid, familyId, name, ts]);
+                    t = { id: tid, name };
+                }
+                const existing = one(`SELECT id FROM transaction_tags WHERE transaction_id=? AND tag_id=?`, [id, t.id]);
+                if (existing) {
+                    run(`UPDATE transaction_tags SET deleted_at=NULL, updated_at=? WHERE id=?`, [ts, existing.id]);
+                } else {
+                    run(`INSERT INTO transaction_tags(id,family_id,transaction_id,tag_id,updated_at) VALUES(?,?,?,?,?)`,
+                        [uid(), familyId, id, t.id, ts]);
+                }
+            }
+            created.push(id);
+        }
+        await persist();
+        return { groupId, ids: created, dates, amounts };
+    }
+
+    function previewInstallments(purchaseDate, creditCardId, installmentCount, amount) {
+        const card = cardGet(creditCardId);
+        if (!card) return [];
+        const count = Math.max(1, Math.min(48, Math.floor(Number(installmentCount) || 1)));
+        const dates = installmentDueDates(purchaseDate, card.closing_day, card.due_day, count);
+        const amounts = splitInstallmentAmounts(amount || 0, count);
+        return dates.map((date, i) => ({
+            number: i + 1,
+            count,
+            date,
+            amount: amounts[i]
+        }));
     }
 
     async function _setTags(transactionId, names) {
@@ -771,7 +1046,10 @@
         // entidades
         members:    { list: membersList, create: memberCreate, update: memberUpdate, remove: memberDelete },
         categories: { list: categoriesList, create: categoryCreate, update: categoryUpdate, remove: categoryDelete },
+        cards:      { list: cardsList, get: cardGet, create: cardCreate, update: cardUpdate, remove: cardDelete },
         tx:         { list: txList, get: txGet, create: txCreate, update: txUpdate, remove: txDelete,
+                      createInstallments: txCreateInstallments, previewInstallments,
+                      firstDueDate, installmentDueDates,
                       aggregateByCategory: txAggregateByCategory, total: txTotal, balance: memberBalance },
         tags:       { list: tagsList },
         transfers:  { list: transfersList, create: transferCreate, remove: transferDelete },

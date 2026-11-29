@@ -339,6 +339,7 @@
                 <button data-nav="home"><span class="dn-icon">📊</span> Início</button>
                 <button data-nav="transactions"><span class="dn-icon">💸</span> Transações</button>
                 <button data-nav="accounts"><span class="dn-icon">👥</span> Contas / Família</button>
+                <button data-nav="cards"><span class="dn-icon">💳</span> Cartões</button>
                 <button data-nav="categories"><span class="dn-icon">🏷️</span> Categorias</button>
                 <button data-nav="family-manage"><span class="dn-icon">👨‍👩‍👧</span> Gerenciar família</button>
                 <button data-nav="families"><span class="dn-icon">🏠</span> Famílias (trocar)</button>
@@ -403,6 +404,20 @@
                 <button class="field-value" id="tx-account-select" type="button">Não selecionado</button>
             </div>
 
+            <div class="field" id="tx-card-field" hidden>
+                <div class="field-label">Cartão de crédito</div>
+                <button class="field-value" id="tx-card-select" type="button">À vista / sem cartão</button>
+            </div>
+
+            <div class="field" id="tx-installments-field" hidden>
+                <div class="field-label">Parcelas</div>
+                <div class="row">
+                    <input type="number" class="text-input flat half" id="tx-installments" min="1" max="48" value="1" />
+                    <span class="muted" id="tx-installments-hint">x sem juros</span>
+                </div>
+                <div class="muted small" id="tx-installments-preview" style="margin-top:8px"></div>
+            </div>
+
             <div class="field" id="tx-split-field" hidden>
                 <div class="field-label">
                     Divisão entre membros
@@ -415,6 +430,7 @@
             <div class="cat-grid" id="tx-cat-grid"></div>
 
             <div class="date-row" id="tx-date-row"></div>
+            <div class="muted small" id="tx-date-hint" style="padding:0 16px 8px" hidden></div>
 
             <div class="field tags-field">
                 <div class="field-label">
@@ -434,6 +450,74 @@
             <div class="bottom-spacer"></div>
             <button id="btn-tx-save" class="bottom-cta">Adicionar</button>
         </section>
+
+        <!-- =====================
+             CREDIT CARDS list
+        ====================== -->
+        <section id="screen-cards" class="screen">
+            <header class="top-bar">
+                <button class="icon-btn" data-open-drawer aria-label="Menu">
+                    <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+                </button>
+                <h1 class="title">Cartões</h1>
+                <span class="icon-btn" aria-hidden="true"></span>
+            </header>
+            <p class="muted" style="padding:12px 16px 0">Cadastre o dia de vencimento e o dia em que a fatura vira (fechamento).</p>
+            <div class="list" id="cards-list"></div>
+            <button class="fab fab-bottom" id="btn-add-card" aria-label="Adicionar cartão">
+                <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>
+            </button>
+        </section>
+
+        <!-- =====================
+             ADD/EDIT CREDIT CARD
+        ====================== -->
+        <section id="screen-card-form" class="screen">
+            <header class="top-bar">
+                <button class="icon-btn" data-back aria-label="Voltar">
+                    <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20z"/></svg>
+                </button>
+                <h1 class="title" id="card-form-title">Novo cartão</h1>
+                <button class="icon-btn" id="btn-card-delete" hidden aria-label="Apagar">
+                    <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+                </button>
+            </header>
+
+            <div class="field">
+                <div class="field-label">Nome do cartão</div>
+                <input id="card-name" type="text" class="text-input" placeholder="Ex.: Mercado Pago" />
+            </div>
+
+            <div class="field">
+                <div class="field-label">Dia de vencimento</div>
+                <input id="card-due-day" type="number" class="text-input" min="1" max="31" placeholder="Ex.: 15" />
+                <p class="muted small">Dia do mês em que a fatura deve ser paga.</p>
+            </div>
+
+            <div class="field">
+                <div class="field-label">Dia que a fatura vira (fechamento)</div>
+                <input id="card-closing-day" type="number" class="text-input" min="1" max="31" placeholder="Ex.: 11" />
+                <p class="muted small">Compras depois deste dia entram na fatura do mês seguinte.</p>
+            </div>
+
+            <div class="field-label section-title">Cor</div>
+            <div class="color-row" id="card-color-row"></div>
+
+            <div class="bottom-spacer"></div>
+            <button id="btn-card-save" class="bottom-cta">Salvar</button>
+        </section>
+
+        <!-- =====================
+             CARD PICKER (sheet for tx form)
+        ====================== -->
+        <div id="sheet-tx-card" class="sheet" aria-hidden="true">
+            <div class="sheet-handle"></div>
+            <h2 class="sheet-title">Cartão de crédito</h2>
+            <div id="tx-card-picker" class="picker-list"></div>
+            <div class="sheet-actions">
+                <button class="btn-text" data-close-sheet="sheet-tx-card">CANCELAR</button>
+            </div>
+        </div>
 
         <!-- =====================
              ADD/EDIT ACCOUNT (full)

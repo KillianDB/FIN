@@ -32,7 +32,7 @@ for (const name of ['.env.local', '.env']) {
 }
 
 const { createClient } = await import('@libsql/client');
-const { SCHEMA } = await import('../api/_lib/schema.mjs');
+const { SCHEMA, SCHEMA_ALTERS, SCHEMA_POST_INDEXES } = await import('../api/_lib/schema.mjs');
 
 const url = process.env.TURSO_DATABASE_URL;
 const authToken = process.env.TURSO_AUTH_TOKEN;
@@ -56,6 +56,39 @@ for (const s of stmts) {
         console.error('Falhou:', s.slice(0, 80) + (s.length > 80 ? '...' : ''));
         console.error(err.message);
         process.exit(1);
+    }
+}
+
+// ALTER TABLE para colunas novas em DBs ja existentes (ANTES dos indices que as usam)
+if (SCHEMA_ALTERS && SCHEMA_ALTERS.length) {
+    console.log(`Verificando ${SCHEMA_ALTERS.length} colunas extras...`);
+    for (const alt of SCHEMA_ALTERS) {
+        try {
+            const info = await db.execute(`PRAGMA table_info(${alt.table})`);
+            const cols = (info.rows || []).map(r => r.name || r[1]);
+            if (cols.includes(alt.column)) {
+                console.log(`  ok (ja existe): ${alt.table}.${alt.column}`);
+                continue;
+            }
+            await db.execute(`ALTER TABLE ${alt.table} ADD COLUMN ${alt.column} ${alt.ddl}`);
+            console.log(`  adicionada: ${alt.table}.${alt.column}`);
+        } catch (err) {
+            console.error(`Falhou ALTER ${alt.table}.${alt.column}:`, err.message);
+            process.exit(1);
+        }
+    }
+}
+
+if (SCHEMA_POST_INDEXES && SCHEMA_POST_INDEXES.length) {
+    console.log(`Aplicando ${SCHEMA_POST_INDEXES.length} indices pos-ALTER...`);
+    for (const s of SCHEMA_POST_INDEXES) {
+        try {
+            await db.execute(s);
+        } catch (err) {
+            console.error('Falhou:', s);
+            console.error(err.message);
+            process.exit(1);
+        }
     }
 }
 console.log('OK. Schema aplicado.');

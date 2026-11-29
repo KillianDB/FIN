@@ -34,10 +34,11 @@
         tent:    'M12 3 2 21h7l3-7 3 7h7L12 3z',
         kit:     'M20 6h-4V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zM10 4h4v2h-4V4zm6 11h-3v3h-2v-3H8v-2h3v-3h2v3h3v2z',
         shoe:    'M2 17h20v3H2v-3zm2-1c0-2 2-4 4-5 .5-.25 1.4-.5 1.5-1 .15-.7-.5-1-.5-2 0-.6.4-1 1-1h2c.6 0 1 .4 1 1 0 1-.5 1.3-.5 2 .1.5 1 .75 1.5 1 2 1 4 3 4 5H4z',
-        more:    'M6 14a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm6 0a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm6 0a2 2 0 1 1 0-4 2 2 0 0 1 0 4z'
+        more:    'M6 14a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm6 0a2 2 0 1 1 0-4 2 2 0 0 1 0 4zm6 0a2 2 0 1 1 0-4 2 2 0 0 1 0 4z',
+        card:    'M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 4H4V6h16v2zm0 10H4v-6h16v6z'
     };
 
-    const ALL_ICON_KEYS = ['home','cart','gamepad','car','coffee','health','shirt','book','wallet','gift','bank','chart','school','help','user','plane','tag','paw','device','pot','brush','washer','tent','kit','shoe','more'];
+    const ALL_ICON_KEYS = ['home','cart','gamepad','car','coffee','health','shirt','book','wallet','gift','bank','chart','school','help','user','plane','tag','paw','device','pot','brush','washer','tent','kit','shoe','more','card'];
 
     const COLORS = ['#f5c84a','#ef5350','#3a86ff','#7da987','#3FBF67','#3a86ff','#ec4899','#a855f7','#14b8a6','#f08a3a','#6c8eef','#9bb4a7'];
 
@@ -132,12 +133,19 @@
             comment: '',
             tags: [],
             splitMode: 'none', // 'none' | 'equal' | 'percent'
-            splits: [] // [{memberId, share, percent, checked}]
+            splits: [], // [{memberId, share, percent, checked}]
+            creditCardId: null,
+            installmentCount: 1,
+            installmentGroupId: null,
+            installmentNumber: null,
+            purchaseDate: null
         },
         // category form
         catForm: { id: null, name: '', type: 'expense', icon: 'help', color: '#3FBF67', budget: null },
         // member form
         memForm: { id: null, name: '', icon: 'user', color: '#3FBF67' },
+        // credit card form
+        cardForm: { id: null, name: '', dueDay: 15, closingDay: 11, color: '#3a86ff' },
         // dashboard period
         period: 'month',
         periodAnchor: new Date(), // ponto de referência para nav anterior/próximo
@@ -613,6 +621,7 @@
         renderHome();
         renderTransactions();
         renderAccounts();
+        renderCards();
         renderCategoriesScreen();
         renderTransfers();
     }
@@ -819,17 +828,29 @@
         }
         const cats = indexBy(FinDB.categories.list(), 'id');
         const members = indexBy(FinDB.members.list(), 'id');
+        const cards = indexBy(FinDB.cards.list(), 'id');
         for (const t of txs) {
             const cat = cats[t.category_id];
             const member = members[t.payer_id];
+            const card = t.credit_card_id ? cards[t.credit_card_id] : null;
             const splits = FinDB.tx.get(t.id).splits;
+            const instBadge = (t.installment_count && t.installment_count > 1)
+                ? `<span class="split-badge">${t.installment_number}/${t.installment_count}</span>`
+                : '';
+            const splitBadge = splits.length ? '<span class="split-badge">dividida</span>' : '';
+            const metaParts = [
+                member ? member.name : '?',
+                card ? card.name : null,
+                parseISO(t.date).toLocaleDateString('pt-BR'),
+                t.comment || null
+            ].filter(Boolean);
             const row = document.createElement('div');
             row.className = 'row-item transaction-row';
             row.innerHTML = `
                 ${catIconHTML(cat || { color: '#4a5751', icon: 'help' })}
                 <div>
-                    <div class="name">${escapeHTML((cat && cat.name) || 'Sem categoria')}${splits.length ? '<span class="split-badge">dividida</span>' : ''}</div>
-                    <div class="meta">${escapeHTML(member ? member.name : '?')} · ${parseISO(t.date).toLocaleDateString('pt-BR')}${t.comment ? ' · ' + escapeHTML(t.comment) : ''}</div>
+                    <div class="name">${escapeHTML((cat && cat.name) || 'Sem categoria')}${instBadge}${splitBadge}</div>
+                    <div class="meta">${escapeHTML(metaParts.join(' · '))}</div>
                 </div>
                 <div class="amt ${t.type}">${t.type === 'income' ? '+' : '-'} ${fmtBRL(t.amount)}</div>`;
             row.addEventListener('click', () => openTxForm(t.id));
@@ -856,9 +877,14 @@
             f.amount = Number(tx.amount);
             f.payerId = tx.payer_id;
             f.categoryId = tx.category_id;
-            f.date = tx.date;
+            f.date = tx.purchase_date || tx.date;
             f.comment = tx.comment || '';
             f.tags = tx.tags.map(t => t.name);
+            f.creditCardId = tx.credit_card_id || null;
+            f.installmentCount = tx.installment_count || 1;
+            f.installmentGroupId = tx.installment_group_id || null;
+            f.installmentNumber = tx.installment_number || null;
+            f.purchaseDate = tx.purchase_date || null;
             if (tx.splits.length) {
                 f.splitMode = tx.splits.every(s => s.percent != null) ? 'percent' : 'equal';
                 f.splits = tx.splits.map(s => ({ memberId: s.member_id, share: s.share, percent: s.percent, checked: true }));
@@ -879,6 +905,11 @@
             f.tags = [];
             f.splitMode = 'none';
             f.splits = [];
+            f.creditCardId = null;
+            f.installmentCount = 1;
+            f.installmentGroupId = null;
+            f.installmentNumber = null;
+            f.purchaseDate = null;
             $('#tx-form-title').textContent = 'Adicionar transações';
             $('#btn-tx-delete').hidden = true;
         }
@@ -960,6 +991,33 @@
         });
         dr.appendChild(calBtn);
 
+        // cartão / parcelas — só em despesas
+        const showCard = f.type === 'expense';
+        $('#tx-card-field').hidden = !showCard;
+        const card = f.creditCardId ? FinDB.cards.get(f.creditCardId) : null;
+        $('#tx-card-select').textContent = card ? card.name : 'À vista / sem cartão';
+        const showInst = showCard && !!f.creditCardId && !f.id;
+        $('#tx-installments-field').hidden = !showInst;
+        if (showInst) {
+            $('#tx-installments').value = String(f.installmentCount || 1);
+            updateInstallmentsPreview();
+        } else {
+            $('#tx-installments-preview').textContent = '';
+        }
+
+        // ao editar parcela, mostra info fixa
+        const dateHint = $('#tx-date-hint');
+        if (f.id && f.creditCardId && f.installmentCount > 1) {
+            dateHint.hidden = false;
+            dateHint.textContent = `Parcela ${f.installmentNumber}/${f.installmentCount} · vencimento na fatura. A data acima é a da compra original.`;
+        } else if (showCard && f.creditCardId) {
+            dateHint.hidden = false;
+            dateHint.textContent = 'Data da compra — as parcelas entram nas faturas conforme o fechamento do cartão.';
+        } else {
+            dateHint.hidden = true;
+            dateHint.textContent = '';
+        }
+
         // splits — só aparece quando há mais de 1 membro e for despesa
         const showSplit = f.type === 'expense' && FinDB.members.list().length > 1;
         $('#tx-split-field').hidden = !showSplit;
@@ -990,6 +1048,69 @@
 
         $('#tx-comment').value = f.comment || '';
         $('#tx-comment-count').textContent = String((f.comment || '').length);
+    }
+
+    function updateInstallmentsPreview() {
+        const f = state.txForm;
+        const el = $('#tx-installments-preview');
+        if (!f.creditCardId || f.id) { el.textContent = ''; return; }
+        const amount = parseFloat(String($('#tx-amount').value || '0').replace(',', '.')) || f.amount || 0;
+        const count = Math.max(1, Math.min(48, Math.floor(Number($('#tx-installments').value) || 1)));
+        f.installmentCount = count;
+        if (!amount) { el.textContent = ''; return; }
+        const preview = FinDB.tx.previewInstallments(f.date, f.creditCardId, count, amount);
+        if (!preview.length) { el.textContent = ''; return; }
+        el.textContent = preview.map(p =>
+            `${p.number}/${p.count}: ${fmtBRL(p.amount)} em ${parseISO(p.date).toLocaleDateString('pt-BR')}`
+        ).join(' · ');
+    }
+
+    function openTxCardPicker() {
+        const list = $('#tx-card-picker');
+        list.innerHTML = '';
+        const none = document.createElement('div');
+        none.className = 'picker-row' + (!state.txForm.creditCardId ? ' selected' : '');
+        none.innerHTML = `
+            <span class="radio-dot"></span>
+            <span class="cat-icon sm" style="background:#4a5751">${iconHTML('wallet', 18)}</span>
+            <div><div class="name">À vista / sem cartão</div></div>
+            <div></div>`;
+        none.addEventListener('click', () => {
+            state.txForm.creditCardId = null;
+            state.txForm.installmentCount = 1;
+            closeSheet('sheet-tx-card');
+            renderTxForm();
+        });
+        list.appendChild(none);
+
+        const cards = FinDB.cards.list();
+        if (!cards.length) {
+            const empty = document.createElement('div');
+            empty.className = 'muted';
+            empty.style.padding = '12px';
+            empty.textContent = 'Nenhum cartão cadastrado. Cadastre em Menu → Cartões.';
+            list.appendChild(empty);
+        }
+        for (const c of cards) {
+            const row = document.createElement('div');
+            row.className = 'picker-row' + (state.txForm.creditCardId === c.id ? ' selected' : '');
+            row.innerHTML = `
+                <span class="radio-dot"></span>
+                <span class="cat-icon sm" style="background:${c.color || '#3a86ff'}">${iconHTML(c.icon || 'card', 18)}</span>
+                <div>
+                    <div class="name">${escapeHTML(c.name)}</div>
+                    <div class="muted small">Fecha dia ${c.closing_day} · Vence dia ${c.due_day}</div>
+                </div>
+                <div></div>`;
+            row.addEventListener('click', () => {
+                state.txForm.creditCardId = c.id;
+                if (!state.txForm.installmentCount) state.txForm.installmentCount = 1;
+                closeSheet('sheet-tx-card');
+                renderTxForm();
+            });
+            list.appendChild(row);
+        }
+        openSheet('sheet-tx-card');
     }
 
     async function saveTxForm() {
@@ -1023,11 +1144,26 @@
 
         try {
             if (f.id) {
+                // edição: mantém a data de vencimento da parcela; se for cartão, date do form = compra
+                const existing = FinDB.tx.get(f.id);
+                const dueDate = existing && existing.credit_card_id ? existing.date : f.date;
                 await FinDB.tx.update(f.id, {
                     type: f.type, amount, payerId: f.payerId, categoryId: f.categoryId,
-                    date: f.date, comment: f.comment, splits: finalSplits, tags: f.tags
+                    date: dueDate, comment: f.comment, splits: finalSplits, tags: f.tags,
+                    creditCardId: f.creditCardId,
+                    purchaseDate: f.creditCardId ? f.date : null
                 });
                 toast('Transação atualizada.');
+            } else if (f.type === 'expense' && f.creditCardId) {
+                const count = Math.max(1, Math.min(48, Math.floor(Number($('#tx-installments').value) || f.installmentCount || 1)));
+                const result = await FinDB.tx.createInstallments({
+                    amount, payerId: f.payerId, categoryId: f.categoryId,
+                    purchaseDate: f.date, comment: f.comment, splits: finalSplits, tags: f.tags,
+                    creditCardId: f.creditCardId, installmentCount: count
+                });
+                toast(count > 1
+                    ? `${count} parcelas criadas (${result.dates.map(d => parseISO(d).toLocaleDateString('pt-BR')).join(', ')}).`
+                    : 'Despesa no cartão adicionada.');
             } else {
                 await FinDB.tx.create({
                     type: f.type, amount, payerId: f.payerId, categoryId: f.categoryId,
@@ -1183,6 +1319,83 @@
         if (!ok) return;
         try { await FinDB.members.remove(mem.id); toast('Apagado.'); showScreen('accounts'); renderAll(); }
         catch (e) { toast(e.message || e); }
+    }
+
+    // ============== Cartões de crédito ==============
+    function renderCards() {
+        const list = $('#cards-list');
+        if (!list) return;
+        list.innerHTML = '';
+        const cards = FinDB.cards.list();
+        if (!cards.length) {
+            list.innerHTML = `<div class="muted" style="text-align:center;padding:18px">Nenhum cartão. Use + para cadastrar.</div>`;
+            return;
+        }
+        for (const c of cards) {
+            const row = document.createElement('div');
+            row.className = 'row-item';
+            row.innerHTML = `
+                <span class="cat-icon" style="background:${c.color || '#3a86ff'}">${iconHTML(c.icon || 'card', 22)}</span>
+                <div>
+                    <div class="name">${escapeHTML(c.name)}</div>
+                    <div class="meta">Fecha dia ${c.closing_day} · Vence dia ${c.due_day}</div>
+                </div>
+                <div class="pct"></div>
+                <div class="amt"></div>`;
+            row.addEventListener('click', () => openCardForm(c.id));
+            list.appendChild(row);
+        }
+    }
+
+    function openCardForm(id) {
+        const cf = state.cardForm;
+        if (id) {
+            const c = FinDB.cards.get(id);
+            if (!c) return;
+            cf.id = c.id; cf.name = c.name; cf.dueDay = c.due_day; cf.closingDay = c.closing_day; cf.color = c.color || '#3a86ff';
+            $('#card-form-title').textContent = 'Editar cartão';
+            $('#btn-card-delete').hidden = false;
+        } else {
+            cf.id = null; cf.name = ''; cf.dueDay = 15; cf.closingDay = 11; cf.color = '#3a86ff';
+            $('#card-form-title').textContent = 'Novo cartão';
+            $('#btn-card-delete').hidden = true;
+        }
+        $('#card-name').value = cf.name;
+        $('#card-due-day').value = String(cf.dueDay);
+        $('#card-closing-day').value = String(cf.closingDay);
+        const refresh = () => renderColorRow('#card-color-row', cf.color, (c) => { cf.color = c; refresh(); });
+        refresh();
+        showScreen('card-form');
+    }
+
+    async function saveCardForm() {
+        const cf = state.cardForm;
+        cf.name = ($('#card-name').value || '').trim();
+        cf.dueDay = parseInt($('#card-due-day').value, 10);
+        cf.closingDay = parseInt($('#card-closing-day').value, 10);
+        if (!cf.name) { toast('Informe o nome do cartão.'); return; }
+        if (!cf.dueDay || cf.dueDay < 1 || cf.dueDay > 31) { toast('Dia de vencimento inválido (1–31).'); return; }
+        if (!cf.closingDay || cf.closingDay < 1 || cf.closingDay > 31) { toast('Dia de fechamento inválido (1–31).'); return; }
+        try {
+            if (cf.id) await FinDB.cards.update(cf.id, { name: cf.name, dueDay: cf.dueDay, closingDay: cf.closingDay, color: cf.color, icon: 'card' });
+            else await FinDB.cards.create({ name: cf.name, dueDay: cf.dueDay, closingDay: cf.closingDay, color: cf.color, icon: 'card' });
+            toast('Cartão salvo.');
+            showScreen('cards');
+            renderCards();
+        } catch (e) { toast('Erro: ' + (e.message || e)); }
+    }
+
+    async function deleteCardForm() {
+        const cf = state.cardForm;
+        if (!cf.id) return;
+        const ok = await confirmAction('Apagar cartão', 'Tem certeza? Compras vinculadas impedem a exclusão.');
+        if (!ok) return;
+        try {
+            await FinDB.cards.remove(cf.id);
+            toast('Cartão apagado.');
+            showScreen('cards');
+            renderCards();
+        } catch (e) { toast(e.message || e); }
     }
 
     // ============== Categorias screen ==============
@@ -1590,6 +1803,7 @@
                     $('#tx-list-title').textContent = 'Transações';
                     showScreen('transactions'); renderTransactions(); break;
                 case 'accounts':     showScreen('accounts'); renderAccounts(); break;
+                case 'cards':        showScreen('cards'); renderCards(); break;
                 case 'categories':   showScreen('categories'); renderCategoriesScreen(); break;
                 case 'families':     showScreen('families'); await renderFamiliesScreen(); break;
                 case 'family-manage':await openFamilyManage(); break;
@@ -1611,8 +1825,10 @@
         // back button
         $$('[data-back]').forEach(b => b.addEventListener('click', () => {
             const cur = state.currentScreen;
-            if (['tx-form','category-form','account-form'].includes(cur)) {
-                showScreen(prevScreenForForm(cur));
+            if (['tx-form','category-form','account-form','card-form'].includes(cur)) {
+                const prev = prevScreenForForm(cur);
+                showScreen(prev);
+                if (prev === 'cards') renderCards();
             } else if (cur === 'transfers') {
                 showScreen('accounts'); renderAccounts();
             } else if (cur === 'families' || cur === 'family-manage') {
@@ -1670,6 +1886,10 @@
         $$('#screen-tx-form .tab').forEach(b => b.addEventListener('click', () => {
             state.txForm.type = b.dataset.txTab;
             state.txForm.categoryId = null;
+            if (state.txForm.type !== 'expense') {
+                state.txForm.creditCardId = null;
+                state.txForm.installmentCount = 1;
+            }
             renderTxForm();
         }));
         $('#tx-amount').addEventListener('input', (e) => {
@@ -1677,8 +1897,12 @@
             const cleaned = e.target.value.replace(/[^0-9,.]/g, '').replace('.', ',');
             if (cleaned !== e.target.value) e.target.value = cleaned;
             state.txForm.amount = parseFloat(cleaned.replace(',', '.')) || 0;
+            updateInstallmentsPreview();
         });
         $('#tx-account-select').addEventListener('click', openTxAccountPicker);
+        $('#tx-card-select').addEventListener('click', openTxCardPicker);
+        $('#tx-installments').addEventListener('input', updateInstallmentsPreview);
+        $('#tx-amount').addEventListener('blur', updateInstallmentsPreview);
         $('#btn-edit-split').addEventListener('click', openSplitSheet);
         $('#tx-split-summary').addEventListener('click', openSplitSheet);
         $$('#split-mode button').forEach(b => b.addEventListener('click', () => {
@@ -1715,10 +1939,25 @@
         $('#btn-tx-save').addEventListener('click', saveTxForm);
         $('#btn-tx-delete').addEventListener('click', async () => {
             if (!state.txForm.id) return;
-            const ok = await confirmAction('Apagar transação?', 'Esta ação não pode ser desfeita.');
-            if (!ok) return;
-            await FinDB.tx.remove(state.txForm.id);
-            toast('Apagada.');
+            const f = state.txForm;
+            let deleteGroup = false;
+            if (f.installmentGroupId && f.installmentCount > 1) {
+                const all = await confirmAction(
+                    'Apagar todas as parcelas?',
+                    `Esta compra tem ${f.installmentCount} parcelas. Confirme para apagar o grupo inteiro.`
+                );
+                if (all) {
+                    deleteGroup = true;
+                } else {
+                    const one = await confirmAction('Apagar só esta parcela?', 'As demais parcelas da compra serão mantidas.');
+                    if (!one) return;
+                }
+            } else {
+                const ok = await confirmAction('Apagar transação?', 'Esta ação não pode ser desfeita.');
+                if (!ok) return;
+            }
+            await FinDB.tx.remove(f.id, { deleteGroup });
+            toast(deleteGroup ? 'Todas as parcelas apagadas.' : 'Apagada.');
             showScreen('home'); renderAll();
         });
 
@@ -1729,6 +1968,11 @@
         $('#btn-account-save').addEventListener('click', saveMemberForm);
         $('#btn-account-delete').addEventListener('click', deleteMember);
         $('#btn-transfer-save').addEventListener('click', saveTransfer);
+
+        // ===== CARDS =====
+        $('#btn-add-card').addEventListener('click', () => openCardForm(null));
+        $('#btn-card-save').addEventListener('click', saveCardForm);
+        $('#btn-card-delete').addEventListener('click', deleteCardForm);
 
         // ===== CATEGORIES =====
         $$('#screen-categories .tab').forEach(b => b.addEventListener('click', () => {
@@ -1767,6 +2011,7 @@
         if (cur === 'tx-form')       return 'home';
         if (cur === 'category-form') return 'categories';
         if (cur === 'account-form')  return 'accounts';
+        if (cur === 'card-form')     return 'cards';
         return 'home';
     }
 
