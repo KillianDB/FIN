@@ -157,8 +157,6 @@
         CREATE INDEX IF NOT EXISTS idx_tx_date     ON transactions(date);
         CREATE INDEX IF NOT EXISTS idx_tx_payer    ON transactions(payer_id);
         CREATE INDEX IF NOT EXISTS idx_tx_category ON transactions(category_id);
-        CREATE INDEX IF NOT EXISTS idx_tx_card     ON transactions(credit_card_id);
-        CREATE INDEX IF NOT EXISTS idx_tx_inst_grp ON transactions(installment_group_id);
         CREATE INDEX IF NOT EXISTS idx_split_tx    ON transaction_splits(transaction_id);
         CREATE INDEX IF NOT EXISTS idx_split_mem   ON transaction_splits(member_id);
         CREATE INDEX IF NOT EXISTS idx_tx_updated  ON transactions(updated_at);
@@ -292,9 +290,11 @@
             }
             _seedDefaults = true;
         }
-        // Garante que o schema mais novo esta aplicado mesmo em DBs antigos
+        // Garante que o schema mais novo esta aplicado mesmo em DBs antigos.
+        // Ordem: CREATE IF NOT EXISTS -> ALTER colunas -> indices que dependem delas.
         _db.run(SCHEMA_SQL);
         ensureSchemaColumns();
+        ensurePostIndexes();
         await setCurrentFamilyId(serverId);
         await upsertFamily({ id: serverId, name: (opts && opts.name) || 'Familia', role: opts && opts.role });
         return { seedDefaults: _seedDefaults };
@@ -309,6 +309,13 @@
                 run(`ALTER TABLE transactions ADD COLUMN ${col} ${typ}`);
             }
         }
+    }
+
+    /** Indices que usam colunas adicionadas via ALTER — so depois do ensureSchemaColumns. */
+    function ensurePostIndexes() {
+        if (!_db) return;
+        run(`CREATE INDEX IF NOT EXISTS idx_tx_card ON transactions(credit_card_id)`);
+        run(`CREATE INDEX IF NOT EXISTS idx_tx_inst_grp ON transactions(installment_group_id)`);
     }
 
     /** Aplica categorias padrao se a familia for nova e o pull nao trouxe nada. */
