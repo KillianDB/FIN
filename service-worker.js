@@ -2,7 +2,7 @@
  * Cache-first para o shell estatico e para o sql.js (CDN).
  * Network-only para /api/* (auth/sync/familias precisam ser sempre frescos).
  */
-const CACHE = 'finmanager-v5';
+const CACHE = 'finmanager-v6';
 const SQLJS_VERSION = '1.10.3';
 const SQLJS_BASE = `https://cdn.jsdelivr.net/npm/sql.js@${SQLJS_VERSION}/dist/`;
 
@@ -18,6 +18,13 @@ const SHELL = [
     SQLJS_BASE + 'sql-wasm.js',
     SQLJS_BASE + 'sql-wasm.wasm'
 ];
+
+function matchShell(cache) {
+    // cleanUrls da Vercel pode servir o shell em /, /index ou /index.html
+    return cache.match('./')
+        .then((c) => c || cache.match('./index.html'))
+        .then((c) => c || cache.match('/'));
+}
 
 self.addEventListener('install', (event) => {
     event.waitUntil(
@@ -43,14 +50,27 @@ self.addEventListener('fetch', (event) => {
 
     const url = new URL(req.url);
 
-    // Nao cachear chamadas a API e rotas dinamicas (invite/auth/magic).
-    // Para essas, deixa o navegador fazer a chamada normal.
     if (url.origin === self.location.origin) {
         if (url.pathname.startsWith('/api/')) return;
-        // SPA: rotas /invite/:token e /auth/magic/:token devolvem o index
-        if (req.mode === 'navigate' && (url.pathname.startsWith('/invite/') || url.pathname.startsWith('/auth/magic/'))) {
+
+        // Qualquer navegacao do app (/, /index.html, invite, magic) serve o shell.
+        // Evita ERR_FAILED no atalho PWA quando start_url antigo aponta para /index.html
+        // com cleanUrls + offline/modo aviao.
+        if (req.mode === 'navigate') {
             event.respondWith(
-                caches.match('./index.html').then(c => c || fetch('./index.html'))
+                caches.open(CACHE).then(async (cache) => {
+                    const cached = await matchShell(cache);
+                    if (cached) return cached;
+                    try {
+                        const res = await fetch('./');
+                        if (res && res.status === 200) {
+                            cache.put('./', res.clone()).catch(() => {});
+                        }
+                        return res;
+                    } catch (e) {
+                        return new Response('Offline', { status: 503, statusText: 'Offline' });
+                    }
+                })
             );
             return;
         }
@@ -68,7 +88,9 @@ self.addEventListener('fetch', (event) => {
                     return res;
                 })
                 .catch(() => {
-                    if (req.mode === 'navigate') return caches.match('./index.html');
+                    if (req.mode === 'navigate') {
+                        return caches.open(CACHE).then(matchShell);
+                    }
                     return new Response('', { status: 504 });
                 });
         })
