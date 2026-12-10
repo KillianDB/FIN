@@ -625,10 +625,19 @@ input, textarea, select {
 }
 .funko-options {
     max-height: 42vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    flex-shrink: 0;
     padding: 8px 16px 4px;
     display: flex;
     flex-direction: column;
     gap: 14px;
+}
+#sheet-funko .sheet-actions {
+    position: relative;
+    flex-shrink: 0;
+    margin-top: 12px;
+    background: var(--bg-2);
 }
 .funko-group-label {
     font-size: 12px;
