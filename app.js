@@ -577,7 +577,7 @@
         funkoForm: null,
         // bank account form
         bankForm: { id: null, name: '', memberId: null, icon: 'bank', color: '#78d68c', initialBalance: '', initialBalanceDate: '' },
-        memberFormReturnTo: 'accounts', // 'accounts' | 'account-form'
+        memberFormReturnTo: 'families', // 'families' | 'account-form'
         playTab: 'board',
         playRewardMemberId: null,
         goalContributeId: null,
@@ -2172,7 +2172,7 @@
         const list = $('#accounts-list');
         list.innerHTML = '';
         if (!FinDB.members.list().length) {
-            list.innerHTML = `<div class="muted" style="text-align:center;padding:18px">Cadastre um membro da família (owner/convite ou “Membros da família”) antes de criar contas.</div>`;
+            list.innerHTML = `<div class="muted" style="text-align:center;padding:18px">Cadastre um membro da família (owner/convite ou “Membros da família” em Famílias) antes de criar contas.</div>`;
             return;
         }
         if (!accounts.length) {
@@ -2323,7 +2323,7 @@
                 <div></div>`;
             row.addEventListener('click', () => {
                 closeSheet('sheet-members');
-                openMemberForm(m.id, 'accounts');
+                openMemberForm(m.id, 'families');
             });
             list.appendChild(row);
         }
@@ -2340,7 +2340,7 @@
     }
 
     function openMemberForm(id, returnTo, opts) {
-        state.memberFormReturnTo = returnTo || 'accounts';
+        state.memberFormReturnTo = returnTo || 'families';
         const mem = state.memForm;
         if (id) {
             const m = FinDB.members.list().find(x => x.id === id);
@@ -2443,8 +2443,9 @@
                 syncAccountMemberSelect();
                 showScreen('account-form');
             } else {
-                showScreen('accounts');
+                showScreen('families');
                 renderAll();
+                await renderFamiliesScreen();
             }
         } catch (e) { toast('Erro: ' + (e.message || e)); }
     }
@@ -2457,8 +2458,9 @@
         try {
             await FinDB.members.remove(mem.id);
             toast('Apagado.');
-            showScreen('accounts');
+            showScreen('families');
             renderAll();
+            await renderFamiliesScreen();
         } catch (e) { toast(e.message || e); }
     }
 
@@ -2500,7 +2502,7 @@
         const members = FinDB.members.list();
         const cf = state.cardForm;
         if (!members.length) {
-            list.innerHTML = `<div class="muted empty-hint">Cadastre membros em Contas / Família → Membros da família.</div>`;
+            list.innerHTML = `<div class="muted empty-hint">Cadastre membros em Famílias → Membros da família.</div>`;
             return;
         }
         for (const m of members) {
@@ -2845,7 +2847,7 @@
             empty.style.padding = '8px 12px';
             empty.textContent = preferredMember
                 ? 'Nenhuma conta deste membro.'
-                : 'Cadastre contas em Contas / Família.';
+                : 'Cadastre contas em Contas Bancárias.';
             list.appendChild(empty);
         }
         for (const a of accounts) {
@@ -3173,15 +3175,15 @@
         }));
 
         // back button
-        $$('[data-back]').forEach(b => b.addEventListener('click', () => {
+        $$('[data-back]').forEach(b => b.addEventListener('click', async () => {
             const cur = state.currentScreen;
             if (cur === 'member-form') {
                 if (state.memberFormReturnTo === 'account-form') {
                     syncAccountMemberSelect();
                     showScreen('account-form');
                 } else {
-                    showScreen('accounts');
-                    renderAccounts();
+                    showScreen('families');
+                    await renderFamiliesScreen();
                 }
             } else if (['tx-form','category-form','account-form','card-form'].includes(cur)) {
                 const prev = prevScreenForForm(cur);
@@ -3356,7 +3358,7 @@
         if (btnManageMembers) btnManageMembers.addEventListener('click', openMembersSheet);
         $('#btn-sheet-new-member').addEventListener('click', () => {
             closeSheet('sheet-members');
-            openMemberForm(null, 'accounts');
+            openMemberForm(null, 'families');
         });
         $('#btn-member-save').addEventListener('click', saveMemberForm);
         $('#btn-member-delete').addEventListener('click', deleteMember);
@@ -3420,11 +3422,11 @@
                 // sempre o avatar do PROPRIO usuario (nunca o de outro membro)
                 let me = getMyMember();
                 if (!me) me = await autoLinkMyMember();
-                if (me) { renderAll(); openMemberForm(me.id, 'accounts'); return; }
+                if (me) { renderAll(); openMemberForm(me.id, 'families'); return; }
                 const free = FinDB.members.list().filter(m => !state.memberLinks[m.id]);
                 if (!free.length) {
                     // nenhum perfil livre: cria um perfil proprio e vincula ao salvar
-                    openMemberForm(null, 'accounts', { claim: true });
+                    openMemberForm(null, 'families', { claim: true });
                     const nm = $('#member-name');
                     if (nm && state.user && !nm.value) {
                         nm.value = state.user.displayName || (state.user.email || '').split('@')[0] || '';

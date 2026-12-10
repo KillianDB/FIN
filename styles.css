@@ -713,8 +713,6 @@ input, textarea, select {
     font-size: 15px;
 }
 .drawer-theme-label .dn-icon { color: var(--icon); }
-.drawer-foot { padding: 14px 18px; color: var(--muted); font-size: 12px; }
-
 .backdrop {
     position: fixed;
     inset: 0;
