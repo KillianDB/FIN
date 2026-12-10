@@ -54,7 +54,9 @@
             owner_nao_pode_sair: 'O dono nao pode sair da familia.',
             membro_ja_vinculado: 'Esse perfil ja pertence a outro usuario.',
             membro_nao_encontrado: 'Perfil nao encontrado.',
-            nao_pode_remover_owner: 'Nao da para remover o dono da familia.'
+            nao_pode_remover_owner: 'Nao da para remover o dono da familia.',
+            nome_obrigatorio: 'Informe o nome da familia.',
+            familia_com_lancamentos: 'Nao e possivel excluir: a familia tem despesas ou receitas vinculadas.'
         };
         return code ? (m[code] || code) : null;
     }
@@ -107,6 +109,10 @@
         async renameFamily(familyId, name) {
             return api(`/api/families/manage?familyId=${encodeURIComponent(familyId)}&op=rename`,
                 { method: 'POST', body: { name } });
+        },
+        async deleteFamily(familyId) {
+            return api(`/api/families/manage?familyId=${encodeURIComponent(familyId)}&op=delete`,
+                { method: 'POST', body: {} });
         },
 
         // convites (recebidos)

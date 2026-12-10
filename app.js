@@ -3006,7 +3006,26 @@
                     <div class="name">${escapeHTML(f.name)}${f.id === cur ? '<span class="pill">ATUAL</span>' : ''}<span class="row-badge ${f.role==='owner'?'':'warn'}">${f.role}</span></div>
                     <div class="meta">${escapeHTML(f.role)}</div>
                 </div>
-                <button class="menu-btn" data-action="open" title="Selecionar">${iconHTML('chart', 18)}</button>`;
+                <div class="family-row-actions"></div>`;
+            const rowActions = row.querySelector('.family-row-actions');
+            if (f.role === 'owner' || f.role === 'admin') {
+                const editBtn = document.createElement('button');
+                editBtn.className = 'menu-btn';
+                editBtn.title = 'Editar nome';
+                editBtn.setAttribute('aria-label', 'Editar nome da família');
+                editBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
+                editBtn.addEventListener('click', (ev) => { ev.stopPropagation(); openFamilyEditSheet(f); });
+                rowActions.appendChild(editBtn);
+            }
+            if (f.role === 'owner') {
+                const delBtn = document.createElement('button');
+                delBtn.className = 'menu-btn danger';
+                delBtn.title = 'Excluir família';
+                delBtn.setAttribute('aria-label', 'Excluir família');
+                delBtn.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
+                delBtn.addEventListener('click', (ev) => { ev.stopPropagation(); deleteFamily(f); });
+                rowActions.appendChild(delBtn);
+            }
             row.addEventListener('click', async () => {
                 if (f.id === cur) return;
                 await FinDB.openFamily(f.id, { name: f.name, role: f.role });
@@ -3023,14 +3042,66 @@
         await renderFamilyManageScreen(cur);
     }
 
+    let _editingFamilyId = null;
+
     function openFamilyCreateSheet() {
+        _editingFamilyId = null;
         $('#sheet-family-title').textContent = 'Nova família';
         $('#family-name-input').value = '';
         openSheet('sheet-family');
     }
+    function openFamilyEditSheet(f) {
+        _editingFamilyId = f.id;
+        $('#sheet-family-title').textContent = 'Editar família';
+        $('#family-name-input').value = f.name || '';
+        openSheet('sheet-family');
+    }
+    async function renameFamily(familyId, name) {
+        await FinAuth.renameFamily(familyId, name);
+        const f = (state.serverFamilies || []).find(x => x.id === familyId);
+        if (f) f.name = name;
+        if (state.currentFamily && state.currentFamily.id === familyId) state.currentFamily.name = name;
+        await FinDB.upsertFamily({ id: familyId, name });
+        closeSheet('sheet-family');
+        await renderDrawerFamily();
+        await renderFamiliesScreen();
+        toast('Nome atualizado.');
+    }
+    async function deleteFamily(f) {
+        const ok = await confirmAction(
+            'Excluir família?',
+            `A família "${f.name}" será excluída. Só é possível se não houver despesas ou receitas vinculadas.`
+        );
+        if (!ok) return;
+        try {
+            const cur = await FinDB.getCurrentFamilyId();
+            // garante que lancamentos locais ainda nao enviados sejam considerados pelo servidor
+            if (f.id === cur) { try { await FinDB.sync.push(f.id); } catch {} }
+            await FinAuth.deleteFamily(f.id);
+            const me = await FinAuth.me();
+            state.user = me.user;
+            if (f.id === cur) {
+                await onLoggedIn(me.families);
+                if (me.families.length) {
+                    showScreen('families');
+                    await renderFamiliesScreen();
+                }
+            } else {
+                await reconcileFamiliesFromServer(me.families);
+                state.serverFamilies = me.families;
+                await renderFamiliesScreen();
+            }
+            toast('Família excluída.');
+        } catch (e) { toast(e.message || e); }
+    }
     async function saveFamily() {
         const name = ($('#family-name-input').value || '').trim();
         if (!name) { toast('Informe o nome.'); return; }
+        if (_editingFamilyId) {
+            try { await renameFamily(_editingFamilyId, name); }
+            catch (e) { toast(e.message || e); }
+            return;
+        }
         try {
             const r = await FinAuth.createFamily(name);
             // recarrega lista do servidor e abre a nova familia

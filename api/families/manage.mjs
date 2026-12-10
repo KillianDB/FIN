@@ -7,6 +7,7 @@
  *   POST /api/families/manage?familyId=...&op=remove   -> body: { userId } (so owner)
  *   POST /api/families/manage?familyId=...&op=leave    -> sair da familia
  *   POST /api/families/manage?familyId=...&op=rename   -> body: { name }
+ *   POST /api/families/manage?familyId=...&op=delete   -> exclui a familia (so owner; sem despesas/receitas)
  */
 import { rows, one, exec } from '../_lib/db.mjs';
 import { requireAuth, requireFamilyMember, ensureRole, uid, randomToken, TTL, isValidEmail } from '../_lib/auth.mjs';
@@ -158,6 +159,25 @@ export default async function handler(req, res) {
             if (!n) return badRequest(res, 'nome_obrigatorio');
             await exec(`UPDATE families SET name = ?, updated_at = ? WHERE id = ?`, [n, Date.now(), familyId]);
             return ok(res, { ok: true, name: n });
+        }
+
+        if (op === 'delete') {
+            // So o dono pode excluir, e somente se nao houver despesas/receitas vinculadas.
+            if (!ensureRole(res, fm, 'owner')) return;
+            const cnt = await one(
+                `SELECT COUNT(1) AS c FROM transactions WHERE family_id = ? AND deleted_at IS NULL`,
+                [familyId]
+            );
+            if (cnt && Number(cnt.c) > 0) {
+                return badRequest(res, 'familia_com_lancamentos', { count: Number(cnt.c) });
+            }
+            const now = Date.now();
+            await exec(`UPDATE families SET deleted_at = ?, updated_at = ? WHERE id = ?`, [now, now, familyId]);
+            await exec(
+                `UPDATE invites SET revoked_at = ? WHERE family_id = ? AND accepted_at IS NULL AND revoked_at IS NULL`,
+                [now, familyId]
+            );
+            return ok(res, { ok: true });
         }
 
         return badRequest(res, 'op_invalida');
