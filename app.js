@@ -2888,7 +2888,7 @@
                 empty.style.padding = '8px 12px';
                 empty.textContent = preferredMember
                     ? 'Nenhum cartão vinculado a este membro.'
-                    : 'Cadastre cartões em Menu → Cartões.';
+                    : 'Cadastre cartões em Menu → Cartões de Crédito.';
                 list.appendChild(empty);
             }
             for (const c of cards) {
