@@ -1583,8 +1583,9 @@
         more.className = 'cat-tile';
         more.innerHTML = `<span class="cat-icon" style="background:var(--muted-icon)">${iconHTML('more')}</span><span>Mais</span>`;
         more.addEventListener('click', () => {
-            state.catForm = { id: null, name: '', type: f.type, icon: 'help', color: '#78d68c', budget: null };
-            openCategoryForm();
+            state.catTab = f.type === 'income' ? 'income' : 'expense';
+            showScreen('categories');
+            renderCategoriesScreen();
         });
         grid.appendChild(more);
 
@@ -3155,7 +3156,6 @@
                     showScreen('transactions'); renderTransactions(); break;
                 case 'accounts':     showScreen('accounts'); renderAccounts(); break;
                 case 'cards':        showScreen('cards'); renderCards(); break;
-                case 'categories':   showScreen('categories'); renderCategoriesScreen(); break;
                 case 'family-play':  showScreen('family-play'); renderFamilyPlay(); break;
                 case 'families':     showScreen('families'); await renderFamiliesScreen(); break;
                 case 'reports':      showScreen('reports'); break;
@@ -3189,6 +3189,8 @@
                 const prev = prevScreenForForm(cur);
                 showScreen(prev);
                 if (prev === 'cards') renderCards();
+            } else if (cur === 'categories') {
+                showScreen('tx-form'); renderTxForm();
             } else if (cur === 'transfers') {
                 showScreen('accounts'); renderAccounts();
             } else if (cur === 'families') {
