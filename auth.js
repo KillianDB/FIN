@@ -52,6 +52,8 @@
             token_ja_usado: 'Link ja foi usado.',
             offline: 'Sem conexao com a internet.',
             owner_nao_pode_sair: 'O dono nao pode sair da familia.',
+            membro_ja_vinculado: 'Esse perfil ja pertence a outro usuario.',
+            membro_nao_encontrado: 'Perfil nao encontrado.',
             nao_pode_remover_owner: 'Nao da para remover o dono da familia.'
         };
         return code ? (m[code] || code) : null;
@@ -85,6 +87,10 @@
         async invite(familyId, email, role, memberId) {
             return api(`/api/families/manage?familyId=${encodeURIComponent(familyId)}&op=invite`,
                 { method: 'POST', body: { email, role, memberId } });
+        },
+        async linkMember(familyId, memberId) {
+            return api(`/api/families/manage?familyId=${encodeURIComponent(familyId)}&op=link-member`,
+                { method: 'POST', body: { memberId: memberId || null } });
         },
         async revokeInvite(familyId, inviteId) {
             return api(`/api/families/manage?familyId=${encodeURIComponent(familyId)}&op=revoke`,

@@ -2,6 +2,7 @@
  * Endpoint composto (familyId via querystring) para acoes administrativas:
  *   GET  /api/families/manage?familyId=...&op=members  -> lista membros + convites pendentes
  *   POST /api/families/manage?familyId=...&op=invite   -> body: { email, role?, memberId? } -> cria convite
+ *   POST /api/families/manage?familyId=...&op=link-member -> body: { memberId|null } vincula o usuario logado ao seu perfil
  *   POST /api/families/manage?familyId=...&op=revoke   -> body: { inviteId }
  *   POST /api/families/manage?familyId=...&op=remove   -> body: { userId } (so owner)
  *   POST /api/families/manage?familyId=...&op=leave    -> sair da familia
@@ -94,6 +95,35 @@ export default async function handler(req, res) {
                 console.error('Falha ao enviar convite:', err);
             }
             return ok(res, { invite: { id, email: e, token, expires_at: now + TTL.INVITE_MS } });
+        }
+
+        if (op === 'link-member') {
+            // Vincula o USUARIO LOGADO ao seu proprio perfil (members). Cada usuario
+            // so altera o proprio vinculo; nunca o de outro usuario.
+            const { memberId } = await readJson(req);
+            if (!memberId) {
+                await exec(
+                    `UPDATE family_members SET member_id = NULL WHERE family_id = ? AND user_id = ?`,
+                    [familyId, user.userId]
+                );
+                return ok(res, { ok: true, memberId: null });
+            }
+            const mem = await one(
+                `SELECT id FROM members WHERE id = ? AND family_id = ? AND deleted_at IS NULL`,
+                [memberId, familyId]
+            );
+            if (!mem) return notFound(res, 'membro_nao_encontrado');
+            const taken = await one(
+                `SELECT user_id FROM family_members
+                  WHERE family_id = ? AND member_id = ? AND user_id != ?`,
+                [familyId, memberId, user.userId]
+            );
+            if (taken) return badRequest(res, 'membro_ja_vinculado');
+            await exec(
+                `UPDATE family_members SET member_id = ? WHERE family_id = ? AND user_id = ?`,
+                [memberId, familyId, user.userId]
+            );
+            return ok(res, { ok: true, memberId });
         }
 
         if (op === 'revoke') {

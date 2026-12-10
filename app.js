@@ -18,7 +18,7 @@
         book:     'M19 2H5C3.9 2 3 2.9 3 4v16c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 18H5V4h14v16zM7 6h10v2H7zm0 4h10v2H7zm0 4h7v2H7z',
         wallet:   'M21 7H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2zm0 10H5V9h16v8zm-4-3a2 2 0 1 1 0-4 2 2 0 0 1 0 4zM3 5h14V3H3v2z',
         gift:     'M20 7h-3.17c.11-.31.17-.65.17-1a3 3 0 0 0-5.5-1.65A3 3 0 0 0 6 5c0 .35.06.69.17 1H3a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1v9a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-9a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1zM15 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0zm-6 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0zM4 9h7v2H4V9zm15 11H5v-9h6v9h2v-9h6v9zm1-11h-7V9h7v2z',
-        bank:     'M11 2 2 7v2h20V7l-9-5h-2zm-7 9v8h2v-8H4zm6 0v8h2v-8h-2zm6 0v8h2v-8h-2zm-9 9v2h16v-2H7z',
+        bank:     'M12 2 2 7v2h20V7L12 2zM5 11v7h2v-7H5zm6 0v7h2v-7h-2zm6 0v7h2v-7h-2zM3 20v2h18v-2H3z',
         chart:    'M3 21h18v-2H3v2zM5 17h2v-7H5v7zm4 0h2V8H9v9zm4 0h2v-5h-2v5zm4 0h2V6h-2v11z',
         school:   'M5 13.18v4L12 21l7-3.82v-4L12 17 5 13.18zM12 3 1 9l11 6 9-4.91V17h2V9L12 3z',
         help:     'M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm0-14c-2.21 0-4 1.79-4 4h2a2 2 0 1 1 4 0c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z',
@@ -712,6 +712,8 @@
             }
         } catch (e) { console.warn('pull falhou', e); }
 
+        try { await autoLinkMyMember(); } catch (e) { console.warn(e); }
+
         state.hideBalance = !!(await FinDB.getAppSetting('hideBalance'));
         $('#toggle-hide-balance').checked = state.hideBalance;
 
@@ -1072,18 +1074,90 @@
         renderTransfers();
     }
 
+    // ---- Vinculo usuario <-> membro (perfil/avatar proprio) ----
+    state.memberLinks = {}; // memberId -> userId (quem e dono de cada perfil)
+
+    function getMyMember() {
+        const mid = state.currentFamily && state.currentFamily.member_id;
+        if (!mid) return null;
+        return FinDB.members.list().find(m => m.id === mid) || null;
+    }
+
+    function setMyMemberId(memberId) {
+        const id = memberId || null;
+        if (state.currentFamily) state.currentFamily.member_id = id;
+        const f = state.serverFamilies.find(x => state.currentFamily && x.id === state.currentFamily.id);
+        if (f) f.member_id = id;
+        if (state.user) {
+            for (const k of Object.keys(state.memberLinks)) {
+                if (state.memberLinks[k] === state.user.id) delete state.memberLinks[k];
+            }
+            if (id) state.memberLinks[id] = state.user.id;
+        }
+    }
+
+    async function refreshMemberLinks() {
+        const fid = state.currentFamily && state.currentFamily.id;
+        if (!fid || !state.user) return;
+        try {
+            const r = await FinAuth.familyMembers(fid);
+            state.memberLinks = {};
+            for (const m of (r.members || [])) {
+                if (m.member_id) state.memberLinks[m.member_id] = m.user_id;
+                if (m.user_id === state.user.id) {
+                    if (state.currentFamily) state.currentFamily.member_id = m.member_id || null;
+                }
+            }
+        } catch (e) { console.warn('refreshMemberLinks', e); }
+    }
+
+    function normName(s) {
+        return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+    }
+
+    // Vincula o usuario logado a um perfil proprio quando nao ha ambiguidade:
+    //  1) perfil livre com o mesmo nome do usuario; 2) dono da familia -> perfil livre mais antigo.
+    // Retorna o membro vinculado ou null.
+    async function autoLinkMyMember() {
+        if (!state.user || !state.currentFamily) return getMyMember();
+        await refreshMemberLinks();
+        const mine = getMyMember();
+        if (mine) return mine;
+        const fid = state.currentFamily.id;
+        const free = FinDB.members.list().filter(m => !state.memberLinks[m.id]);
+        if (!free.length) return null;
+        const names = [state.user.displayName, (state.user.email || '').split('@')[0]]
+            .map(normName).filter(Boolean);
+        let pick = free.find(m => names.includes(normName(m.name)));
+        if (!pick && state.currentFamily.role === 'owner') pick = free[0];
+        if (!pick) return null;
+        try {
+            await FinAuth.linkMember(fid, pick.id);
+            setMyMemberId(pick.id);
+            return pick;
+        } catch (e) { console.warn('autoLinkMyMember', e); return null; }
+    }
+
+    async function claimMember(memberId) {
+        const fid = state.currentFamily && state.currentFamily.id;
+        if (!fid) return;
+        try {
+            await FinAuth.linkMember(fid, memberId);
+            setMyMemberId(memberId);
+            toast('Perfil vinculado a você.');
+            renderAll();
+        } catch (e) { toast(e.message || e); }
+    }
+
     async function renderDrawerFamily() {
         const id = await FinDB.getCurrentFamilyId();
         const list = await FinDB.listFamilies();
         const cur = list.find(f => f.id === id);
         $('#drawer-family-name').textContent = cur ? cur.name : 'FIN';
 
-        const members = FinDB.members.list();
-        const linkedId = (state.currentFamily && state.currentFamily.member_id)
-            || (cur && cur.member_id)
-            || null;
-        const linked = linkedId ? members.find(m => m.id === linkedId) : null;
-        const me = linked || members[0] || null;
+        // O avatar do drawer e SEMPRE o do membro vinculado ao usuario logado.
+        // Sem fallback para o "primeiro membro" (que e o do criador da familia).
+        const me = getMyMember();
         const av = $('#drawer-avatar');
         const sub = $('#drawer-user-label');
         if (av) {
@@ -2265,7 +2339,7 @@
         if (allowEl) allowEl.hidden = !showAllow;
     }
 
-    function openMemberForm(id, returnTo) {
+    function openMemberForm(id, returnTo, opts) {
         state.memberFormReturnTo = returnTo || 'accounts';
         const mem = state.memForm;
         if (id) {
@@ -2295,7 +2369,43 @@
             renderColorRow('#member-color-row', mem.color, (c) => { mem.color = c; refresh(); });
         };
         refresh();
+        state.memberFormClaim = !!(opts && opts.claim);
+        applyMemberOwnership();
         showScreen('member-form');
+        // atualiza vinculos em segundo plano (ex.: outro usuario acabou de vincular)
+        if (id) refreshMemberLinks().then(() => {
+            if (state.memForm.id === id && state.currentScreen === 'member-form') applyMemberOwnership();
+        });
+    }
+
+    // Quem e o dono (usuario) do perfil que esta sendo editado?
+    // Perfil de OUTRO usuario: avatar bloqueado (cada usuario edita so o proprio avatar).
+    function memberFormOwnership() {
+        const id = state.memForm.id;
+        const ownerUserId = id ? (state.memberLinks[id] || null) : null;
+        const mine = !!(ownerUserId && state.user && ownerUserId === state.user.id);
+        return { ownerUserId, mine, locked: !!(ownerUserId && !mine) };
+    }
+
+    function applyMemberOwnership() {
+        const { ownerUserId, mine, locked } = memberFormOwnership();
+        const mem = state.memForm;
+        ['#btn-member-avatar-funko', '#btn-member-avatar-upload'].forEach(sel => {
+            const b = $(sel); if (b) b.hidden = locked;
+        });
+        const clearBtn = $('#btn-member-avatar-clear');
+        if (clearBtn) clearBtn.hidden = locked || !isAvatarDataUrl(mem.avatar);
+        const hint = $('#member-avatar-hint');
+        if (hint) hint.hidden = locked;
+        const note = $('#member-link-note');
+        if (note) {
+            note.hidden = !(locked || mine);
+            note.textContent = locked
+                ? 'Este perfil pertence a outro usuário. Só ele pode alterar o avatar.'
+                : (mine ? 'Este é o seu perfil. Só você altera o seu avatar.' : '');
+        }
+        const linkBtn = $('#btn-member-link-me');
+        if (linkBtn) linkBtn.hidden = !(mem.id && !ownerUserId && state.user);
     }
 
     async function saveMemberForm() {
@@ -2311,10 +2421,21 @@
             allowanceAmount: allowAmt === '' ? null : Number(allowAmt),
             allowanceDay: allowDay === '' ? null : Number(allowDay)
         };
+        // perfil de outro usuario: nunca sobrescreve o avatar dele (undefined = mantem o atual)
+        if (memberFormOwnership().locked) delete payload.avatar;
         try {
             let created = null;
             if (mem.id) await FinDB.members.update(mem.id, payload);
             else created = await FinDB.members.create(payload);
+            if (created && created.id && state.memberFormClaim) {
+                state.memberFormClaim = false;
+                try {
+                    // o servidor precisa conhecer o membro antes do vinculo
+                    try { await FinDB.sync.push(); } catch (e) { console.warn(e); }
+                    await FinAuth.linkMember(state.currentFamily.id, created.id);
+                    setMyMemberId(created.id);
+                } catch (e) { console.warn('vinculo do novo perfil falhou', e); }
+            }
             toast('Membro salvo.');
             if (state.memberFormReturnTo === 'account-form') {
                 if (created && created.id) state.bankForm.memberId = created.id;
@@ -2889,6 +3010,7 @@
                 state.currentFamily = f;
                 try { await FinDB.sync.pull(f.id); } catch {}
                 await FinDB.seedDefaultsIfEmpty();
+                try { await autoLinkMyMember(); } catch (e) { console.warn(e); }
                 renderAll();
                 await renderFamiliesScreen();
                 toast('Família selecionada: ' + f.name);
@@ -3283,13 +3405,35 @@
         }
         const btnFunkoSave = $('#btn-funko-save');
         if (btnFunkoSave) btnFunkoSave.addEventListener('click', applyFunkoSelection);
+        const btnLinkMe = $('#btn-member-link-me');
+        if (btnLinkMe) btnLinkMe.addEventListener('click', async () => {
+            const id = state.memForm.id;
+            if (!id) return;
+            await claimMember(id);
+            await refreshMemberLinks();
+            applyMemberOwnership();
+        });
         const drawerAv = $('#drawer-avatar');
         if (drawerAv) {
-            drawerAv.addEventListener('click', () => {
-                const mid = drawerAv.dataset.memberId;
+            drawerAv.addEventListener('click', async () => {
                 closeDrawer();
-                if (mid) openMemberForm(mid, 'accounts');
-                else openMembersSheet();
+                // sempre o avatar do PROPRIO usuario (nunca o de outro membro)
+                let me = getMyMember();
+                if (!me) me = await autoLinkMyMember();
+                if (me) { renderAll(); openMemberForm(me.id, 'accounts'); return; }
+                const free = FinDB.members.list().filter(m => !state.memberLinks[m.id]);
+                if (!free.length) {
+                    // nenhum perfil livre: cria um perfil proprio e vincula ao salvar
+                    openMemberForm(null, 'accounts', { claim: true });
+                    const nm = $('#member-name');
+                    if (nm && state.user && !nm.value) {
+                        nm.value = state.user.displayName || (state.user.email || '').split('@')[0] || '';
+                    }
+                    toast('Crie o seu perfil e avatar.');
+                } else {
+                    openMembersSheet();
+                    toast('Toque no seu perfil e use "Este sou eu".');
+                }
             });
         }
         const openPlay = () => { showScreen('family-play'); renderFamilyPlay(); };
