@@ -1230,24 +1230,15 @@
         let hud;
         try { hud = FinDB.game.homeHud(); } catch (e) { console.warn(e); el.hidden = true; return; }
         el.hidden = false;
-        $('#hud-mascot').textContent = mascotEmoji(hud.mascotStage);
         $('#hud-streak').textContent = String(hud.familyStreak || 0);
         const top = hud.board && hud.board[0];
         const topName = top ? top.member.name : '—';
         $('#hud-sub').textContent = hud.familyStreak
-            ? `${hud.familyStreak} dia(s) · líder: ${topName}`
+            ? `${hud.familyStreak} dia${hud.familyStreak > 1 ? 's' : ''} · líder: ${topName}`
             : 'Registre algo hoje para acender o streak';
 
         const quest = $('#hud-quest');
-        if (!hud.onboarding.done) {
-            const steps = [
-                hud.onboarding.hasMember ? '✓' : '1',
-                hud.onboarding.hasTx ? '✓' : '2',
-                hud.onboarding.hasBudget ? '✓' : '3'
-            ];
-            quest.hidden = false;
-            quest.textContent = `Começando: membro ${steps[0]} · lançamento ${steps[1]} · orçamento ${steps[2]}`;
-        } else if (hud.challenge && hud.challenge.status === 'active') {
+        if (hud.challenge && hud.challenge.status === 'active') {
             quest.hidden = false;
             quest.textContent = `${hud.challenge.title}: ${hud.challenge.progress_value || 0}/${hud.challenge.target_value || 7}`;
         } else {
@@ -1776,7 +1767,7 @@
 
         const hud = FinDB.game.homeHud();
         $('#play-mascot').textContent = mascotEmoji(hud.mascotStage);
-        $('#play-family-streak').textContent = `${hud.familyStreak || 0} dia(s)`;
+        $('#play-family-streak').textContent = `${hud.familyStreak || 0} dia${hud.familyStreak > 1 ? 's' : ''}`;
 
         const boardList = $('#play-board-list');
         boardList.innerHTML = '';
