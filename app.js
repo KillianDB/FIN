@@ -189,13 +189,28 @@
     function isAvatarDataUrl(v) {
         return typeof v === 'string' && v.startsWith('data:image/') && v.length < 160000;
     }
+    // Avatares criados no editor guardam a configuracao; ao exibir, redesenhamos com o visual atual
+    // (assim avatares antigos ganham o novo estilo 3D automaticamente). Fotos ficam intactas.
+    const avatarSrcCache = new Map();
+    function resolveAvatarSrc(avatar) {
+        if (typeof avatar !== 'string' || !avatar.startsWith('data:image/svg+xml')) return avatar;
+        if (avatarSrcCache.has(avatar)) return avatarSrcCache.get(avatar);
+        let out = avatar;
+        try {
+            const cfg = parseFunkoConfig(avatar);
+            if (cfg) out = funkoToDataUrl(cfg);
+        } catch (e) { /* mantem o original */ }
+        if (avatarSrcCache.size > 200) avatarSrcCache.clear();
+        avatarSrcCache.set(avatar, out);
+        return out;
+    }
     function memberAvatarHTML(member, size, opts) {
         const cls = (opts && opts.className) || '';
         const sm = opts && opts.sm ? 'sm' : '';
         const color = (member && member.color) || '#78d68c';
         const iconSize = size || (sm ? 18 : 22);
         if (member && isAvatarDataUrl(member.avatar)) {
-            return `<span class="cat-icon has-photo ${sm} ${cls}" style="background:${color}"><img src="${member.avatar}" alt="" /></span>`;
+            return `<span class="cat-icon has-photo ${sm} ${cls}" style="background:${color}"><img src="${resolveAvatarSrc(member.avatar)}" alt="" /></span>`;
         }
         return `<span class="cat-icon ${sm} ${cls}" style="background:${color}">${iconHTML((member && member.icon) || 'user', iconSize)}</span>`;
     }
@@ -247,127 +262,261 @@
         };
     }
 
-    function funkoHairSvg(cfg, hx, hy) {
-        const c = cfg.hairColor;
+    // ---- helpers de cor (sombras/luzes do visual 3D) ----
+    function fkColor(c, fallback) {
+        return (typeof c === 'string' && /^#[0-9a-fA-F]{3,6}$/.test(c)) ? c : fallback;
+    }
+    function fkMix(hex, target, amt) {
+        let h = String(hex).replace('#', '');
+        if (h.length === 3) h = h.split('').map(x => x + x).join('');
+        const n = parseInt(h, 16);
+        if (isNaN(n)) return hex;
+        const f = v => Math.round(v + (target - v) * amt);
+        return '#' + [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+            .map(v => f(v).toString(16).padStart(2, '0')).join('');
+    }
+    const fkLight = (c, a) => fkMix(c, 255, a);
+    const fkDark = (c, a) => fkMix(c, 0, a);
+    function fkStarPoints(cx, cy, R, r) {
+        const pts = [];
+        for (let i = 0; i < 10; i++) {
+            const ang = -Math.PI / 2 + i * Math.PI / 5;
+            const rad = i % 2 === 0 ? R : r;
+            pts.push((cx + rad * Math.cos(ang)).toFixed(1) + ',' + (cy + rad * Math.sin(ang)).toFixed(1));
+        }
+        return pts.join(' ');
+    }
+
+    // Cabelo em duas camadas: "back" (atras da cabeca) e "front" (franja/topo, sobre a testa
+    // mas SEMPRE deixando o rosto livre).
+    function funkoHairParts(cfg) {
+        const F = 'url(#fkh)';
+        const gloss = d => `<path d="${d}" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width="7" stroke-linecap="round"/>`;
+        const sweep = 'M41 92 C34 52 62 22 100 22 C138 22 166 52 159 92 C156 80 152 72 146 66 C132 72 116 64 106 54 C96 66 76 72 56 66 C50 72 46 80 44 92 Z';
+        const topGloss = gloss('M64 44 Q100 26 138 44');
         switch (cfg.hair) {
             case 'bald':
-                return '';
+                return { back: '', front: '' };
             case 'long':
-                return `<path d="M42 78 Q40 42 100 30 Q160 42 158 78 L155 128 Q100 118 45 128 Z" fill="${c}"/>
-                    <ellipse cx="58" cy="120" rx="14" ry="34" fill="${c}"/>
-                    <ellipse cx="142" cy="120" rx="14" ry="34" fill="${c}"/>`;
+                return {
+                    back: `<path d="M38 92 C28 40 64 16 100 16 C136 16 172 40 162 92 L168 148 C168 166 150 170 138 160 L62 160 C50 170 32 166 32 148 Z" fill="${F}"/>`,
+                    front: `<path d="${sweep}" fill="${F}"/>${topGloss}`
+                };
             case 'bun':
-                return `<ellipse cx="100" cy="34" rx="22" ry="18" fill="${c}"/>
-                    <path d="M48 86 Q50 40 100 34 Q150 40 152 86 Q100 70 48 86 Z" fill="${c}"/>`;
+                return {
+                    back: `<circle cx="100" cy="20" r="18" fill="${F}"/>
+                        <ellipse cx="93" cy="13" rx="7" ry="4" fill="#fff" opacity=".3"/>`,
+                    front: `<path d="${sweep}" fill="${F}"/>${topGloss}`
+                };
             case 'curly':
-                return `<circle cx="58" cy="58" r="18" fill="${c}"/><circle cx="82" cy="42" r="16" fill="${c}"/>
-                    <circle cx="118" cy="40" r="17" fill="${c}"/><circle cx="142" cy="58" r="18" fill="${c}"/>
-                    <circle cx="100" cy="36" r="15" fill="${c}"/><path d="M48 78 Q100 52 152 78 Q100 68 48 78 Z" fill="${c}"/>`;
+                return {
+                    back: `<g fill="${F}"><circle cx="46" cy="70" r="20"/><circle cx="58" cy="42" r="21"/><circle cx="84" cy="28" r="21"/>
+                        <circle cx="116" cy="28" r="21"/><circle cx="142" cy="42" r="21"/><circle cx="154" cy="70" r="20"/>
+                        <circle cx="42" cy="98" r="14"/><circle cx="158" cy="98" r="14"/></g>`,
+                    front: `<path d="M48 74 C50 44 76 32 100 32 C124 32 150 44 152 74 C130 52 70 52 48 74 Z" fill="${F}"/>
+                        <g fill="${F}"><circle cx="66" cy="60" r="15"/><circle cx="86" cy="50" r="15"/><circle cx="110" cy="48" r="15"/>
+                        <circle cx="132" cy="56" r="15"/><circle cx="148" cy="72" r="11"/><circle cx="50" cy="76" r="11"/></g>
+                        <ellipse cx="80" cy="44" rx="7" ry="3.5" fill="#fff" opacity=".28"/>`
+                };
             case 'mohawk':
-                return `<path d="M88 78 L92 18 L108 18 L112 78 Z" fill="${c}"/>
-                    <path d="M55 78 Q100 58 145 78 Q100 68 55 78 Z" fill="${c}"/>`;
+                return {
+                    back: '',
+                    front: `<path d="M46 80 C48 50 72 36 100 34 C128 36 152 50 154 80 C140 60 120 54 100 54 C80 54 60 60 46 80 Z" fill="${F}" opacity=".45"/>
+                        <path d="M80 58 C76 32 84 8 100 6 C116 8 124 32 120 58 C110 50 90 50 80 58 Z" fill="${F}"/>
+                        <path d="M96 14 Q92 32 94 48" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width="5" stroke-linecap="round"/>`
+                };
             case 'bang':
-                return `<path d="M45 86 Q48 38 100 32 Q152 38 155 86 Q130 62 100 58 Q70 62 45 86 Z" fill="${c}"/>
-                    <path d="M62 70 Q90 88 100 72 Q110 88 138 70 Q100 92 62 70 Z" fill="${c}"/>`;
+                return {
+                    back: `<path d="M38 92 C28 40 64 16 100 16 C136 16 172 40 162 92 L164 128 C152 138 142 132 138 122 L62 122 C58 132 48 138 36 128 Z" fill="${F}"/>`,
+                    front: `<path d="M41 92 C34 52 62 22 100 22 C138 22 166 52 159 92 C157 82 154 76 150 72 Q140 88 126 74 Q114 90 102 74 Q90 90 78 74 Q66 88 54 72 C48 76 44 84 41 92 Z" fill="${F}"/>${topGloss}`
+                };
             default: // short
-                return `<path d="M46 86 Q50 40 100 34 Q150 40 154 86 Q120 62 100 60 Q80 62 46 86 Z" fill="${c}"/>`;
+                return { back: '', front: `<path d="${sweep}" fill="${F}"/>${topGloss}` };
         }
     }
 
     function funkoEyesSvg(cfg) {
+        const hl = (x, y) => `<circle cx="${x - 2.4}" cy="${y - 3.6}" r="2.7" fill="#fff"/><circle cx="${x + 2.6}" cy="${y + 3.8}" r="1.3" fill="#fff" opacity=".8"/>`;
+        const classic = (x) => `<ellipse cx="${x}" cy="94" rx="6.5" ry="8.5" fill="url(#fke)"/>${hl(x, 94)}`;
+        const arc = (x) => `<path d="M${x - 9} 97 Q${x} 85 ${x + 9} 97" stroke="#1a1a1a" stroke-width="4" fill="none" stroke-linecap="round"/>`;
         switch (cfg.eyes) {
-            case 'big':
-                return `<ellipse cx="78" cy="100" rx="11" ry="14" fill="#1a1a1a"/>
-                    <ellipse cx="122" cy="100" rx="11" ry="14" fill="#1a1a1a"/>
-                    <circle cx="74" cy="94" r="3.2" fill="#fff"/><circle cx="118" cy="94" r="3.2" fill="#fff"/>`;
+            case 'big': {
+                const big = (x) => `<ellipse cx="${x}" cy="94" rx="11" ry="13" fill="#fff"/>
+                    <ellipse cx="${x}" cy="96" rx="7.6" ry="9.6" fill="url(#fki)"/>
+                    <ellipse cx="${x}" cy="96" rx="3.8" ry="5" fill="#0b0d12"/>
+                    ${hl(x, 95)}
+                    <path d="M${x - 11} 91 Q${x} 78 ${x + 11} 91" stroke="#1a1a1a" stroke-width="2.4" fill="none" stroke-linecap="round"/>`;
+                return big(77) + big(123);
+            }
             case 'happy':
-                return `<path d="M68 100 Q78 92 88 100" stroke="#1a1a1a" stroke-width="4" fill="none" stroke-linecap="round"/>
-                    <path d="M112 100 Q122 92 132 100" stroke="#1a1a1a" stroke-width="4" fill="none" stroke-linecap="round"/>`;
+                return arc(77) + arc(123);
             case 'wink':
-                return `<ellipse cx="78" cy="100" rx="8" ry="10" fill="#1a1a1a"/>
-                    <circle cx="75" cy="96" r="2.4" fill="#fff"/>
-                    <path d="M112 100 Q122 94 132 100" stroke="#1a1a1a" stroke-width="4" fill="none" stroke-linecap="round"/>`;
+                return classic(77) + arc(123);
             default:
-                return `<ellipse cx="78" cy="100" rx="8" ry="10" fill="#1a1a1a"/>
-                    <ellipse cx="122" cy="100" rx="8" ry="10" fill="#1a1a1a"/>
-                    <circle cx="75" cy="96" r="2.4" fill="#fff"/><circle cx="119" cy="96" r="2.4" fill="#fff"/>`;
+                return classic(77) + classic(123);
         }
     }
 
     function funkoBodySvg(cfg, skin) {
         const o = cfg.outfitColor;
-        const dark = 'rgba(0,0,0,.12)';
-        if (cfg.outfit === 'dress') {
-            return `<path d="M74 148 L66 188 L134 188 L126 148 Z" fill="${o}"/>
-                <path d="M74 148 Q100 156 126 148 L126 162 Q100 170 74 162 Z" fill="${dark}"/>
-                <ellipse cx="70" cy="152" rx="9" ry="7" fill="${skin}"/>
-                <ellipse cx="130" cy="152" rx="9" ry="7" fill="${skin}"/>`;
+        const od = fkDark(o, .28);
+        const sd = fkDark(skin, .16);
+        const isDress = cfg.outfit === 'dress';
+        const armLong = cfg.outfit === 'hoodie' || cfg.outfit === 'suit';
+        const pants = cfg.outfit === 'suit' ? '#1b2230' : '#3b4a6b';
+        const shoe = isDress ? od : '#23262e';
+        let s = '';
+
+        // pernas + sapatos
+        if (isDress) {
+            s += `<rect x="82" y="170" width="13" height="17" rx="6" fill="url(#fksk)"/>
+                <rect x="105" y="170" width="13" height="17" rx="6" fill="url(#fksk)"/>`;
+        } else {
+            s += `<rect x="82" y="166" width="13" height="21" rx="6" fill="${pants}"/>
+                <rect x="105" y="166" width="13" height="21" rx="6" fill="${pants}"/>
+                <rect x="84" y="168" width="3" height="14" rx="1.5" fill="#fff" opacity=".12"/>
+                <rect x="107" y="168" width="3" height="14" rx="1.5" fill="#fff" opacity=".12"/>`;
         }
+        s += `<ellipse cx="88" cy="187" rx="13" ry="6.5" fill="${shoe}"/>
+            <ellipse cx="112" cy="187" rx="13" ry="6.5" fill="${shoe}"/>
+            <ellipse cx="84" cy="184.5" rx="6" ry="2" fill="#fff" opacity=".22"/>
+            <ellipse cx="108" cy="184.5" rx="6" ry="2" fill="#fff" opacity=".22"/>`;
+
+        // bracos + maos
+        [-1, 1].forEach(sx => {
+            const x1 = 100 + sx * 20, y1 = 142, x2 = 100 + sx * 33, y2 = 164;
+            if (armLong) {
+                s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${fkDark(o, .1)}" stroke-width="13" stroke-linecap="round"/>`;
+            } else {
+                s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${sd}" stroke-width="11" stroke-linecap="round"/>
+                    <line x1="${x1}" y1="${y1}" x2="${100 + sx * 26}" y2="152" stroke="${fkDark(o, .08)}" stroke-width="14" stroke-linecap="round"/>`;
+            }
+            s += `<circle cx="${100 + sx * 35}" cy="168" r="7.5" fill="url(#fksk)"/>`;
+        });
+
+        // tronco
+        s += `<rect x="76" y="130" width="48" height="${isDress ? 34 : 46}" rx="16" fill="url(#fko)"/>`;
+
         if (cfg.outfit === 'hoodie') {
-            return `<rect x="74" y="146" width="52" height="42" rx="12" fill="${o}"/>
-                <path d="M74 152 Q100 138 126 152 L126 168 Q100 156 74 168 Z" fill="${o}"/>
-                <rect x="92" y="160" width="16" height="18" rx="3" fill="${dark}"/>
-                <ellipse cx="68" cy="156" rx="10" ry="8" fill="${o}"/>
-                <ellipse cx="132" cy="156" rx="10" ry="8" fill="${o}"/>
-                <ellipse cx="62" cy="158" rx="7" ry="6" fill="${skin}"/>
-                <ellipse cx="138" cy="158" rx="7" ry="6" fill="${skin}"/>`;
+            s += `<path d="M64 132 C66 120 134 120 136 132 C138 146 120 148 100 148 C80 148 62 146 64 132 Z" fill="${od}"/>
+                <ellipse cx="100" cy="137" rx="14" ry="8" fill="${fkDark(o, .55)}"/>
+                <path d="M85 160 L115 160 L119 174 L81 174 Z" fill="${od}" opacity=".55"/>
+                <line x1="93" y1="140" x2="92" y2="154" stroke="#f5f5f5" stroke-width="2.6" stroke-linecap="round"/>
+                <line x1="107" y1="140" x2="108" y2="154" stroke="#f5f5f5" stroke-width="2.6" stroke-linecap="round"/>`;
+        } else if (cfg.outfit === 'dress') {
+            s += `<path d="M88 131 Q100 146 112 131 Z" fill="${sd}"/>
+                <path d="M77 158 L123 158 L136 181 Q100 190 64 181 Z" fill="url(#fko)"/>
+                <rect x="76" y="154" width="48" height="6" rx="3" fill="${od}"/>
+                <path d="M66 180 Q100 188 134 180" stroke="#fff" stroke-opacity=".28" stroke-width="2" fill="none"/>`;
+        } else if (cfg.outfit === 'suit') {
+            s += `<path d="M90 131 L110 131 L100 162 Z" fill="#f3f4f6"/>
+                <path d="M90 131 L82 152 L97 162" stroke="${od}" stroke-width="2.4" fill="none" stroke-linejoin="round"/>
+                <path d="M110 131 L118 152 L103 162" stroke="${od}" stroke-width="2.4" fill="none" stroke-linejoin="round"/>
+                <path d="M97 138 L103 138 L105 158 L100 164 L95 158 Z" fill="#b91c1c"/>`;
+        } else {
+            s += `<path d="M88 131 Q100 146 112 131 Z" fill="${sd}"/>
+                <path d="M88 131 Q100 146 112 131" stroke="${od}" stroke-width="2.5" fill="none" stroke-linecap="round"/>`;
         }
-        if (cfg.outfit === 'suit') {
-            return `<rect x="76" y="146" width="48" height="42" rx="8" fill="${o}"/>
-                <path d="M100 146 L88 188 L112 188 Z" fill="#f3f4f6"/>
-                <rect x="96" y="146" width="8" height="20" fill="#1f2937"/>
-                <ellipse cx="70" cy="154" rx="8" ry="6" fill="${skin}"/>
-                <ellipse cx="130" cy="154" rx="8" ry="6" fill="${skin}"/>`;
-        }
-        // tee
-        return `<rect x="76" y="146" width="48" height="42" rx="10" fill="${o}"/>
-            <path d="M76 146 L88 158 L112 158 L124 146 Z" fill="${dark}"/>
-            <ellipse cx="70" cy="154" rx="8" ry="6" fill="${skin}"/>
-            <ellipse cx="130" cy="154" rx="8" ry="6" fill="${skin}"/>`;
+        // brilho do tronco (efeito 3D)
+        s += `<ellipse cx="88" cy="146" rx="7" ry="12" fill="#fff" opacity=".15" transform="rotate(10 88 146)"/>`;
+        return s;
     }
 
-    function funkoAccessorySvg(cfg) {
+    function funkoAccessoryParts(cfg) {
         switch (cfg.accessory) {
             case 'glasses':
-                return `<rect x="62" y="92" width="30" height="20" rx="6" fill="none" stroke="#222" stroke-width="3"/>
-                    <rect x="108" y="92" width="30" height="20" rx="6" fill="none" stroke="#222" stroke-width="3"/>
-                    <path d="M92 102 H108" stroke="#222" stroke-width="3"/>`;
+                return { defs: '', body: `
+                    <circle cx="77" cy="94" r="15.5" fill="rgba(190,225,255,.16)" stroke="#1f2937" stroke-width="3"/>
+                    <circle cx="123" cy="94" r="15.5" fill="rgba(190,225,255,.16)" stroke="#1f2937" stroke-width="3"/>
+                    <path d="M92 92 Q100 87 108 92" stroke="#1f2937" stroke-width="3" fill="none" stroke-linecap="round"/>
+                    <path d="M62 90 L47 86 M138 90 L153 86" stroke="#1f2937" stroke-width="3" stroke-linecap="round"/>
+                    <path d="M67 86 Q71 81 77 81" stroke="#fff" stroke-opacity=".75" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+                    <path d="M113 86 Q117 81 123 81" stroke="#fff" stroke-opacity=".75" stroke-width="2.5" fill="none" stroke-linecap="round"/>` };
             case 'cap':
-                return `<ellipse cx="100" cy="52" rx="48" ry="16" fill="#ef5350"/>
-                    <path d="M58 56 Q100 20 142 56 Z" fill="#ef5350"/>
-                    <rect x="100" y="48" width="46" height="10" rx="4" fill="#c62828"/>`;
+                return {
+                    defs: `<linearGradient id="fkc" x1=".2" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#ff8a80"/><stop offset=".5" stop-color="#ef5350"/><stop offset="1" stop-color="#b71c1c"/></linearGradient>`,
+                    body: `<path d="M45 68 C44 34 72 18 100 18 C128 18 156 34 155 68 Z" fill="url(#fkc)"/>
+                        <path d="M100 18 L100 66" stroke="#7f1010" stroke-opacity=".35" stroke-width="1.6"/>
+                        <circle cx="100" cy="18" r="4" fill="#b71c1c"/>
+                        <path d="M62 40 Q78 26 96 24" stroke="#fff" stroke-opacity=".35" stroke-width="5" fill="none" stroke-linecap="round"/>
+                        <ellipse cx="100" cy="80" rx="44" ry="5" fill="#000" opacity=".16"/>
+                        <path d="M50 66 C72 58 128 58 150 66 C152 74 124 78 100 78 C76 78 48 74 50 66 Z" fill="#c62828"/>
+                        <path d="M62 66 Q100 60 138 66" stroke="#fff" stroke-opacity=".25" stroke-width="2" fill="none"/>`
+                };
             case 'bow':
-                return `<path d="M78 48 L100 58 L78 68 Z" fill="#ec4899"/>
-                    <path d="M122 48 L100 58 L122 68 Z" fill="#ec4899"/>
-                    <circle cx="100" cy="58" r="6" fill="#be185d"/>`;
+                return {
+                    defs: `<linearGradient id="fkp" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f9a8d4"/><stop offset=".5" stop-color="#ec4899"/><stop offset="1" stop-color="#9d174d"/></linearGradient>`,
+                    body: `<path d="M136 42 C116 22 106 36 112 48 C116 56 130 50 136 42 Z" fill="url(#fkp)"/>
+                        <path d="M136 42 C156 22 166 36 160 48 C156 56 142 50 136 42 Z" fill="url(#fkp)"/>
+                        <circle cx="136" cy="42" r="6.5" fill="#be185d"/>
+                        <ellipse cx="121" cy="37" rx="5" ry="2.6" fill="#fff" opacity=".4" transform="rotate(-25 121 37)"/>
+                        <ellipse cx="151" cy="37" rx="5" ry="2.6" fill="#fff" opacity=".4" transform="rotate(25 151 37)"/>`
+                };
             case 'headphones':
-                return `<path d="M48 90 Q48 48 100 42 Q152 48 152 90" fill="none" stroke="#333" stroke-width="8" stroke-linecap="round"/>
-                    <rect x="40" y="86" width="16" height="28" rx="6" fill="#555"/>
-                    <rect x="144" y="86" width="16" height="28" rx="6" fill="#555"/>`;
+                return {
+                    defs: `<linearGradient id="fkm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6b7280"/><stop offset=".5" stop-color="#374151"/><stop offset="1" stop-color="#111827"/></linearGradient>`,
+                    body: `<path d="M44 92 C38 0 162 0 156 92" fill="none" stroke="#2d3340" stroke-width="8" stroke-linecap="round"/>
+                        <path d="M50 70 C58 24 142 24 150 70" fill="none" stroke="#fff" stroke-opacity=".18" stroke-width="2.4" stroke-linecap="round"/>
+                        <rect x="35" y="76" width="18" height="36" rx="8" fill="url(#fkm)"/>
+                        <rect x="147" y="76" width="18" height="36" rx="8" fill="url(#fkm)"/>
+                        <rect x="39" y="81" width="4" height="20" rx="2" fill="#fff" opacity=".22"/>
+                        <rect x="151" y="81" width="4" height="20" rx="2" fill="#fff" opacity=".22"/>`
+                };
             case 'star':
-                return `<polygon points="156,70 160,82 172,82 162,90 166,102 156,94 146,102 150,90 140,82 152,82" fill="#f5c518"/>`;
+                return {
+                    defs: `<linearGradient id="fkg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff3a0"/><stop offset=".5" stop-color="#f5c518"/><stop offset="1" stop-color="#c58a00"/></linearGradient>`,
+                    body: `<polygon points="${fkStarPoints(142, 50, 15, 6.5)}" fill="url(#fkg)" stroke="#b07800" stroke-width="1.2" stroke-linejoin="round"/>
+                        <circle cx="138" cy="45" r="2" fill="#fff" opacity=".7"/>`
+                };
             default:
-                return '';
+                return { defs: '', body: '' };
         }
     }
 
     function buildFunkoSvg(cfg) {
         const c = Object.assign(defaultFunkoConfig(), cfg || {});
-        const skin = FUNKO_SKINS[Math.max(0, Math.min(FUNKO_SKINS.length - 1, Number(c.skin) || 0))];
+        c.hairColor = fkColor(c.hairColor, FUNKO_HAIR_COLORS[0]);
+        c.outfitColor = fkColor(c.outfitColor, FUNKO_OUTFIT_COLORS[0]);
+        const skinIdx = Math.max(0, Math.min(FUNKO_SKINS.length - 1, Number(c.skin) || 0));
+        const skin = FUNKO_SKINS[skinIdx];
         const meta = encodeURIComponent(JSON.stringify({
             v: 1, skin: c.skin, hair: c.hair, hairColor: c.hairColor, eyes: c.eyes,
             outfit: c.outfit, outfitColor: c.outfitColor, accessory: c.accessory
         }));
+        const hair = funkoHairParts(c);
+        const acc = funkoAccessoryParts(c);
+        const browC = c.hair === 'bald' ? fkDark(skin, .4) : fkDark(c.hairColor, .1);
+        const brows = c.hair === 'bang' ? '' :
+            `<path d="M66 80 Q77 73 88 78" stroke="${browC}" stroke-width="3.4" fill="none" stroke-linecap="round"/>
+             <path d="M112 78 Q123 73 134 80" stroke="${browC}" stroke-width="3.4" fill="none" stroke-linecap="round"/>`;
+        const defs = `<defs>
+            <radialGradient id="fksk" cx=".35" cy=".3" r=".9"><stop offset="0" stop-color="${fkLight(skin, .3)}"/><stop offset=".5" stop-color="${skin}"/><stop offset="1" stop-color="${fkDark(skin, .2)}"/></radialGradient>
+            <linearGradient id="fko" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${fkLight(c.outfitColor, .25)}"/><stop offset=".5" stop-color="${c.outfitColor}"/><stop offset="1" stop-color="${fkDark(c.outfitColor, .28)}"/></linearGradient>
+            <linearGradient id="fkh" x1=".2" y1="0" x2=".7" y2="1"><stop offset="0" stop-color="${fkLight(c.hairColor, .24)}"/><stop offset=".5" stop-color="${c.hairColor}"/><stop offset="1" stop-color="${fkDark(c.hairColor, .28)}"/></linearGradient>
+            <radialGradient id="fke" cx=".4" cy=".3" r=".9"><stop offset="0" stop-color="#4a4f5c"/><stop offset="1" stop-color="#0b0d12"/></radialGradient>
+            <radialGradient id="fki" cx=".4" cy=".3" r=".9"><stop offset="0" stop-color="#9a6a34"/><stop offset="1" stop-color="#3b2412"/></radialGradient>
+            <radialGradient id="fkb" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ff6b7a" stop-opacity=".55"/><stop offset="1" stop-color="#ff6b7a" stop-opacity="0"/></radialGradient>
+            <radialGradient id="fks" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#000" stop-opacity=".38"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+            ${acc.defs}
+        </defs>`;
         return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" data-funko="${meta}">
-            <ellipse cx="100" cy="188" rx="36" ry="6" fill="rgba(0,0,0,.18)"/>
+            ${defs}
+            <ellipse cx="100" cy="191" rx="48" ry="7" fill="url(#fks)"/>
+            ${hair.back}
             ${funkoBodySvg(c, skin)}
-            <circle cx="100" cy="96" r="58" fill="${skin}"/>
-            <ellipse cx="100" cy="128" rx="22" ry="10" fill="rgba(0,0,0,.06)"/>
-            ${funkoHairSvg(c)}
+            <ellipse cx="100" cy="137" rx="28" ry="6" fill="#000" opacity=".2"/>
+            <ellipse cx="45" cy="90" rx="7.5" ry="10" fill="url(#fksk)"/>
+            <ellipse cx="155" cy="90" rx="7.5" ry="10" fill="url(#fksk)"/>
+            <ellipse cx="100" cy="84" rx="56" ry="51" fill="url(#fksk)"/>
+            <ellipse cx="74" cy="52" rx="16" ry="8" fill="#fff" opacity=".2" transform="rotate(-28 74 52)"/>
+            <ellipse cx="64" cy="110" rx="13" ry="8.5" fill="url(#fkb)"/>
+            <ellipse cx="136" cy="110" rx="13" ry="8.5" fill="url(#fkb)"/>
             ${funkoEyesSvg(c)}
-            <ellipse cx="62" cy="112" rx="8" ry="5" fill="rgba(255,120,120,.22)"/>
-            <ellipse cx="138" cy="112" rx="8" ry="5" fill="rgba(255,120,120,.22)"/>
-            ${funkoAccessorySvg(c)}
+            <path d="M97 106 Q100 109 103 106" stroke="${fkDark(skin, .32)}" stroke-opacity=".7" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+            <path d="M91 114 Q100 124 109 114" stroke="#8a3a32" stroke-width="3.2" fill="none" stroke-linecap="round"/>
+            ${hair.front}
+            ${brows}
+            ${acc.body}
         </svg>`;
     }
 
