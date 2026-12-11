@@ -1,10 +1,9 @@
 /* FinManager - Service Worker
- * Cache-first para o shell estatico e para o sql.js (CDN).
+ * Cache-first para o shell estatico e para o sql.js (servido em /vendor).
  * Network-only para /api/* (auth/sync/familias precisam ser sempre frescos).
  */
-const CACHE = 'fin-v20';
-const SQLJS_VERSION = '1.10.3';
-const SQLJS_BASE = `https://cdn.jsdelivr.net/npm/sql.js@${SQLJS_VERSION}/dist/`;
+const CACHE = 'fin-v21';
+const SQLJS_BASE = './vendor/sql.js-1.10.3/';
 
 const SHELL = [
     './',

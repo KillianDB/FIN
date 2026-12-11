@@ -10,7 +10,7 @@
 
     const IDB_NAME = 'finmanager';
     const IDB_VERSION = 1;
-    const STORE_FAMILIES = 'families';   // {id, name, role?, ownerId?, createdAt, updatedAt, lastPulledAt}
+    const STORE_FAMILIES = 'families';   // {id, name, role?, ownerId?, memberId?, createdAt, updatedAt, lastPulledAt, lastPushedAt}
     const STORE_DBS = 'dbs';
     const STORE_APP = 'app';
 
@@ -34,8 +34,8 @@
     const idbAll = (s)       => new Promise((res, rej) => { const r = s.getAll(); r.onsuccess=()=>res(r.result||[]); r.onerror=()=>rej(r.error); });
 
     // -------- sql.js loader ----------
-    const SQLJS_VERSION = '1.10.3';
-    const SQLJS_BASE = `https://cdn.jsdelivr.net/npm/sql.js@${SQLJS_VERSION}/dist/`;
+    // Servido do proprio dominio (mesmo caminho do preload no index.html e do service worker).
+    const SQLJS_BASE = '/vendor/sql.js-1.10.3/';
 
     async function loadSqlJs() {
         if (global.SQL) return global.SQL;
@@ -590,8 +590,7 @@
     function nowMs() { return Date.now(); }
 
     async function init() {
-        _idb = await openIDB();
-        _sql = await loadSqlJs();
+        [_idb, _sql] = await Promise.all([openIDB(), loadSqlJs()]);
     }
 
     // ---- Familias (registry local) ----
@@ -625,6 +624,12 @@
         await idbPut(tx, merged);
         return merged;
     }
+    /** true se ja existe banco local salvo para a familia (ou seja, ja sincronizou neste aparelho). */
+    async function hasFamilyDb(id) {
+        const s = idbTx(_idb, STORE_DBS, 'readonly');
+        const n = await new Promise((res, rej) => { const r = s.count(id); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+        return n > 0;
+    }
     async function removeLocalFamily(id) {
         const t1 = idbTx(_idb, STORE_FAMILIES, 'readwrite');
         await idbDel(t1, id);
@@ -645,6 +650,7 @@
      * e seedar categorias se ainda nada foi sincronizado).
      */
     async function openFamily(serverId, opts) {
+        const openedAt = nowMs();
         if (_db) { _db.close(); _db = null; }
         const t1 = idbTx(_idb, STORE_DBS, 'readonly');
         const bytes = await idbGet(t1, serverId);
@@ -670,6 +676,8 @@
         const iconsBackfilled = backfillCategoryIcons();
         await setCurrentFamilyId(serverId);
         await upsertFamily({ id: serverId, name: (opts && opts.name) || 'Familia', role: opts && opts.role });
+        // Banco novo neste aparelho: tudo o que existe vira do pull, so precisa subir o que for criado daqui em diante.
+        if (_seedDefaults) await setLastPushedAt(serverId, openedAt - PUSH_OVERLAP_MS);
         if (bankBackfilled || iconsBackfilled) await persist();
         return { seedDefaults: _seedDefaults };
     }
@@ -1796,6 +1804,23 @@
         }
     }
 
+    // Marca do push, independente da do pull e no relogio deste aparelho (o mesmo que
+    // gera updated_at). Familias antigas sem a marca enviam tudo uma vez; o servidor
+    // ignora o que ja tem (LWW) e recebe o que nunca chegou a ser enviado.
+    const PUSH_OVERLAP_MS = 30000; // reenvia uma folga (inofensivo) para cobrir updated_at gerado antes de um await
+    async function getLastPushedAt(familyId) {
+        const fam = await getFamily(familyId);
+        return (fam && fam.lastPushedAt) || 0;
+    }
+    async function setLastPushedAt(familyId, ts) {
+        const fam = await getFamily(familyId);
+        if (fam) {
+            fam.lastPushedAt = ts;
+            const t = idbTx(_idb, STORE_FAMILIES, 'readwrite');
+            await idbPut(t, fam);
+        }
+    }
+
     async function syncPull(familyId) {
         const fId = familyId || _currentFamilyId;
         if (!fId) return { ok: false, reason: 'sem_familia' };
@@ -1813,14 +1838,16 @@
             return { ok: false, reason: 'http_' + res.status };
         }
         const data = await res.json();
-        // Aplica somente se o banco aberto for o da familia certa
-        if (_currentFamilyId === fId && _db) {
-            applyServerChanges(data.changes || {});
-            await persist();
+        // Aplica somente se o banco aberto for o da familia certa. Linhas que ja temos
+        // (ex.: o eco do nosso proprio push) nao contam nem disparam persist/push.
+        let applied = 0;
+        if (countChanges(data.changes) && _currentFamilyId === fId && _db) {
+            applied = applyServerChanges(data.changes || {});
+            if (applied) await persist();
         }
         await setLastPulledAt(fId, data.now);
-        emitSync({ phase: 'pull', running: false, applied: countChanges(data.changes) });
-        return { ok: true, applied: countChanges(data.changes), now: data.now };
+        emitSync({ phase: 'pull', running: false, applied });
+        return { ok: true, applied, now: data.now };
     }
 
     function countChanges(changes) {
@@ -1830,25 +1857,44 @@
         return n;
     }
 
+    /**
+     * Aplica o pull numa unica transacao: tudo ou nada (se falhar, o pull e refeito depois).
+     * Retorna quantas linhas realmente mudaram.
+     */
     function applyServerChanges(changes) {
-        for (const t of Object.keys(SYNC_TABLES)) {
-            const list = changes[t] || [];
-            const cols = SYNC_TABLES[t];
-            for (const row of list) {
-                const existing = one(`SELECT updated_at FROM ${t} WHERE id=?`, [row.id]);
-                const ts = Number(row.updated_at) || 0;
-                if (existing && Number(existing.updated_at) >= ts) continue;
-                const placeholders = cols.map(() => '?').join(',');
-                const args = cols.map(c => row[c] === undefined ? null : row[c]);
-                if (existing) {
-                    const sets = cols.filter(c => c !== 'id').map(c => `${c}=?`).join(',');
-                    const vals = cols.filter(c => c !== 'id').map(c => row[c] === undefined ? null : row[c]);
-                    run(`UPDATE ${t} SET ${sets} WHERE id=?`, [...vals, row.id]);
-                } else {
-                    run(`INSERT INTO ${t}(${cols.join(',')}) VALUES(${placeholders})`, args);
+        let applied = 0;
+        const stmts = [];
+        const prep = (sql) => { const s = _db.prepare(sql); stmts.push(s); return s; };
+        _db.run('BEGIN');
+        try {
+            for (const t of Object.keys(SYNC_TABLES)) {
+                const list = changes[t] || [];
+                if (!list.length) continue;
+                const cols = SYNC_TABLES[t];
+                const rest = cols.filter(c => c !== 'id');
+                const sel = prep(`SELECT updated_at FROM ${t} WHERE id=?`);
+                const ins = prep(`INSERT INTO ${t}(${cols.join(',')}) VALUES(${cols.map(() => '?').join(',')})`);
+                const upd = prep(`UPDATE ${t} SET ${rest.map(c => `${c}=?`).join(',')} WHERE id=?`);
+                const val = (row, c) => row[c] === undefined ? null : row[c];
+                for (const row of list) {
+                    sel.bind([row.id]);
+                    const existing = sel.step() ? sel.getAsObject() : null;
+                    sel.reset();
+                    const ts = Number(row.updated_at) || 0;
+                    if (existing && Number(existing.updated_at) >= ts) continue;
+                    if (existing) upd.run([...rest.map(c => val(row, c)), row.id]);
+                    else ins.run(cols.map(c => val(row, c)));
+                    applied++;
                 }
             }
+            _db.run('COMMIT');
+        } catch (e) {
+            _db.run('ROLLBACK');
+            throw e;
+        } finally {
+            stmts.forEach(s => s.free());
         }
+        return applied;
     }
 
     async function syncPush(familyId) {
@@ -1856,12 +1902,13 @@
         if (!fId || !_db) return { ok: false };
         if (_syncing) return { ok: false, reason: 'busy' };
         _syncing = true;
-        const since = await getLastPulledAt(fId);
+        const since = await getLastPushedAt(fId);
+        const startedAt = nowMs();
         const changes = {};
         for (const t of Object.keys(SYNC_TABLES)) {
             const cols = SYNC_TABLES[t];
-            // envia tudo que foi modificado depois do ultimo pull (inclusive itens
-            // novos com updated_at = agora). O servidor faz LWW.
+            // envia tudo que foi modificado depois do ultimo push bem-sucedido
+            // (inclusive itens novos com updated_at = agora). O servidor faz LWW.
             if (PRIVATE_TABLES.has(t)) {
                 // dados pessoais: so envia o que e do usuario logado (o IndexedDB pode ter
                 // linhas de outro usuario que usou o mesmo aparelho ou que foram compartilhadas).
@@ -1912,9 +1959,9 @@
             data = { applied: data.applied + (d.applied || 0), skipped: data.skipped + (d.skipped || 0), now: d.now };
         }
         _syncing = false;
-        // Atualiza marca de ultimo pull para o "now" do servidor pos-push para
-        // evitar reenviar os mesmos itens no proximo push.
-        await setLastPulledAt(fId, data.now);
+        // Nao mexe na marca do pull: mudancas de outros aparelhos enviadas antes deste
+        // push ainda precisam ser baixadas.
+        await setLastPushedAt(fId, startedAt - PUSH_OVERLAP_MS);
         emitSync({ phase: 'push', running: false, applied: data.applied, skipped: data.skipped });
         return { ok: true, ...data };
     }
@@ -2807,7 +2854,7 @@
         init,
         // familias
         listFamilies, getCurrentFamilyId, setCurrentFamilyId,
-        getFamily, upsertFamily, removeLocalFamily,
+        getFamily, upsertFamily, removeLocalFamily, hasFamilyDb,
         openFamily, exportCurrent, seedDefaultsIfEmpty, seedGamificationIfEmpty,
         // settings
         getAppSetting, setAppSetting,

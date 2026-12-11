@@ -27,9 +27,14 @@
         })();
     </script>
 
+    <!-- sql.js e o maior download do boot: comeca junto com o HTML (mesmos caminhos de db.js) -->
+    <link rel="preload" href="/vendor/sql.js-1.10.3/sql-wasm.js" as="script" />
+    <link rel="preload" href="/vendor/sql.js-1.10.3/sql-wasm.wasm" as="fetch" type="application/wasm" crossorigin />
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap" rel="stylesheet" /></noscript>
 
     <link rel="manifest" href="/manifest.json" />
     <noscript>
@@ -1227,7 +1232,6 @@
 
     <script src="/db.js" defer></script>
     <script src="/auth.js" defer></script>
-    <script src="/reports.js" defer></script>
     <script src="/app.js" defer></script>
     <script>
       if ('serviceWorker' in navigator) {

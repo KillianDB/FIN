@@ -37,6 +37,15 @@ export async function batch(statements) {
     return getDb().batch(statements, 'write');
 }
 
+/**
+ * Helper: varias leituras numa unica ida ao banco.
+ * statements: [{ sql, args }]. Retorna um array de linhas por statement.
+ */
+export async function batchRows(statements) {
+    const results = await getDb().batch(statements.map(s => ({ sql: s.sql, args: s.args || [] })), 'read');
+    return results.map(r => r.rows.map(rowToObj));
+}
+
 function rowToObj(row) {
     // libSQL ja retorna como objeto, mas numeros bigint precisam virar number
     const out = {};

@@ -753,15 +753,19 @@
     state.currentFamily = null;
 
     // ============== Boot ==============
+    const settle = (p) => p.then(value => ({ value }), error => ({ error }));
+
     async function boot() {
         try {
             initTheme();
+            // Roteamento por URL (convite / magic link)
+            const route = parseRouteFromUrl();
+            // Valida a sessao em paralelo com o carregamento do sql.js/IndexedDB.
+            const mePromise = route.kind === 'home' ? settle(FinAuth.me()) : null;
             await FinDB.init();
             wireAuthEvents();
             setupSyncDot();
 
-            // Roteamento por URL (convite / magic link)
-            const route = parseRouteFromUrl();
             if (route.kind === 'invite') {
                 await handleInviteRoute(route.token);
                 hideLoadingOverlay();
@@ -773,7 +777,7 @@
             }
 
             // Tenta sessao existente
-            await tryAutoLogin();
+            await tryAutoLogin(mePromise);
         } catch (e) {
             console.error(e);
             $('#loading-text').textContent = 'Erro ao carregar: ' + (e.message || e);
@@ -796,49 +800,149 @@
         setTimeout(() => o.remove(), 400);
     }
 
-    async function tryAutoLogin() {
-        try {
-            const me = await FinAuth.me();
+    async function tryAutoLogin(mePromise) {
+        // Se este aparelho ja tem os dados da familia, mostra na hora; a sessao e o
+        // pull sao confirmados logo em seguida (revalidateCachedSession).
+        const cached = await openCachedSession();
+        const cachedUserId = cached ? state.user.id : null;
+        const { value: me, error: e } = await mePromise;
+        if (me) {
             state.user = me.user;
-            await onLoggedIn(me.families);
-        } catch (e) {
-            if (e && e.status === 401) {
-                showAuthScreen();
-                hideLoadingOverlay();
-                return;
-            }
-            console.error(e);
-            // sem rede? deixa entrar com a ultima familia local que tinha
-            const localId = await FinDB.getCurrentFamilyId();
-            if (localId) {
-                try {
-                    state.pbOfflineUserId = (await FinDB.getAppSetting('lastUserId')) || null;
-                    FinDB.setCurrentUser(state.pbOfflineUserId);
-                } catch {}
-                const localFam = await FinDB.getFamily(localId);
-                await FinDB.openFamily(localId, { name: localFam && localFam.name });
-                state.serverFamilies = (await FinDB.listFamilies()).map(f => ({ id: f.id, name: f.name, role: f.role || 'member' }));
-                state.currentFamily = state.serverFamilies.find(f => f.id === localId) || null;
-                state.hideBalance = !!(await FinDB.getAppSetting('hideBalance'));
-                $('#toggle-hide-balance').checked = state.hideBalance;
-                await wireGlobalEventsOnce();
-                renderAll();
-                showScreen('home');
-                hideLoadingOverlay();
-                toast('Sem conexão — modo offline.');
-                return;
-            }
+            if (cached) await revalidateCachedSession(me.families, cachedUserId);
+            else await onLoggedIn(me.families);
+            return;
+        }
+        if (e && e.status === 401) {
+            await forgetCachedSession();
             showAuthScreen();
             hideLoadingOverlay();
+            return;
         }
+        console.error(e);
+        if (cached) {
+            toast('Sem conexão — modo offline.');
+            window.addEventListener('online', async () => {
+                const r = await settle(FinAuth.me());
+                if (r.value) {
+                    state.user = r.value.user;
+                    await revalidateCachedSession(r.value.families, cachedUserId);
+                } else if (r.error && r.error.status === 401) {
+                    await forgetCachedSession();
+                    showAuthScreen();
+                }
+            }, { once: true });
+            return;
+        }
+        // sem rede? deixa entrar com a ultima familia local que tinha
+        const localId = await FinDB.getCurrentFamilyId();
+        if (localId) {
+            try {
+                state.pbOfflineUserId = (await FinDB.getAppSetting('lastUserId')) || null;
+                FinDB.setCurrentUser(state.pbOfflineUserId);
+            } catch {}
+            const localFam = await FinDB.getFamily(localId);
+            await FinDB.openFamily(localId, { name: localFam && localFam.name });
+            state.serverFamilies = (await FinDB.listFamilies()).map(localFamilyToServer);
+            state.currentFamily = state.serverFamilies.find(f => f.id === localId) || null;
+            await showHomeFromLocal();
+            toast('Sem conexão — modo offline.');
+            return;
+        }
+        showAuthScreen();
+        hideLoadingOverlay();
+    }
+
+    const localFamilyToServer = (f) => ({
+        id: f.id, name: f.name, role: f.role || 'member', member_id: f.memberId || null, owner_id: f.ownerId
+    });
+
+    /**
+     * Abre a familia atual direto do IndexedDB, sem esperar a rede. So vale se o ultimo
+     * usuario nao saiu (lastUser) e a familia ja foi sincronizada neste aparelho.
+     */
+    async function openCachedSession() {
+        const user = await FinDB.getAppSetting('lastUser');
+        const famId = await FinDB.getCurrentFamilyId();
+        if (!user || !user.id || !famId || !(await FinDB.hasFamilyDb(famId))) return false;
+        const fam = await FinDB.getFamily(famId);
+        if (!fam) return false;
+        state.user = user;
+        FinDB.setCurrentUser(user.id);
+        await FinDB.openFamily(famId, { name: fam.name, role: fam.role });
+        state.serverFamilies = (await FinDB.listFamilies()).map(localFamilyToServer);
+        state.currentFamily = state.serverFamilies.find(f => f.id === famId) || null;
+        await showHomeFromLocal();
+        return true;
+    }
+
+    /** Depois de abrir com dados locais: confirma usuario/familia com o servidor e sincroniza. */
+    async function revalidateCachedSession(serverFamilies, cachedUserId) {
+        const curId = state.currentFamily && state.currentFamily.id;
+        const fresh = (serverFamilies || []).find(f => f.id === curId);
+        if (!fresh || cachedUserId !== state.user.id) {
+            // outra conta ou saiu da familia: refaz o login do zero
+            showLoadingOverlay('Carregando dados...');
+            await onLoggedIn(serverFamilies);
+            return;
+        }
+        await rememberUser();
+        await reconcileFamiliesFromServer(serverFamilies);
+        state.serverFamilies = serverFamilies;
+        state.currentFamily = fresh;
+        const applied = await pullAndSettle(curId);
+        if (applied) renderAll(); else renderDrawerFamily();
+        startBackgroundSync();
+    }
+
+    async function rememberUser() {
+        // dados pessoais (orcamento pessoal) so sincronizam/aparecem para o usuario logado
+        if (!state.user || !state.user.id) return;
+        FinDB.setCurrentUser(state.user.id);
+        try {
+            await FinDB.setAppSetting('lastUserId', state.user.id);
+            const { id, email, displayName } = state.user;
+            await FinDB.setAppSetting('lastUser', { id, email, displayName });
+        } catch {}
+    }
+
+    /** Sem isso, o proximo boot abriria os dados locais antes de saber que a sessao acabou. */
+    async function forgetCachedSession() {
+        state.user = null;
+        FinDB.setCurrentUser(null);
+        try { await FinDB.setAppSetting('lastUser', null); } catch {}
+    }
+
+    async function showHomeFromLocal() {
+        state.hideBalance = !!(await FinDB.getAppSetting('hideBalance'));
+        $('#toggle-hide-balance').checked = state.hideBalance;
+        await wireGlobalEventsOnce();
+        renderBoot();
+        showScreen('home');
+        hideLoadingOverlay();
+    }
+
+    /** Pull + tarefas que dependem dele. Retorna quantas mudancas vieram do servidor. */
+    async function pullAndSettle(familyId) {
+        let applied = 0;
+        try {
+            const pull = await FinDB.sync.pull(familyId);
+            if (pull && pull.ok) {
+                applied = pull.applied || 0;
+                // se a familia esta nova e ainda sem categorias mesmo apos pull, semeia padroes
+                await FinDB.seedDefaultsIfEmpty();
+            }
+        } catch (e) { console.warn('pull falhou', e); }
+        // apuracao de premios so depois do pull, para nao pagar duas vezes
+        await runPersonalBudgetRewards();
+        const before = getMyMember();
+        autoLinkMyMember()
+            .then((m) => { if (m && (!before || before.id !== m.id)) renderAll(); })
+            .catch((e) => console.warn(e));
+        return applied;
     }
 
     async function onLoggedIn(serverFamilies) {
-        // dados pessoais (orcamento pessoal) so sincronizam/aparecem para o usuario logado
-        if (state.user && state.user.id) {
-            FinDB.setCurrentUser(state.user.id);
-            try { await FinDB.setAppSetting('lastUserId', state.user.id); } catch {}
-        }
+        await rememberUser();
         // sincroniza registry local com lista do servidor
         await reconcileFamiliesFromServer(serverFamilies || []);
         state.serverFamilies = serverFamilies || [];
@@ -860,29 +964,21 @@
         }
 
         const fam = state.serverFamilies.find(f => f.id === currentId);
+        const hadLocal = await FinDB.hasFamilyDb(currentId);
         await FinDB.openFamily(currentId, { name: fam ? fam.name : 'Família', role: fam ? fam.role : 'member' });
         try { await FinDB.seedGamificationIfEmpty(); } catch (e) { console.warn(e); }
         state.currentFamily = fam;
 
-        // primeiro pull antes de mostrar (evita flash de tela vazia)
-        try {
-            const pull = await FinDB.sync.pull(currentId);
-            if (pull && pull.ok) {
-                // se a familia esta nova e ainda sem categorias mesmo apos pull, semeia padroes
-                await FinDB.seedDefaultsIfEmpty();
-            }
-        } catch (e) { console.warn('pull falhou', e); }
-
-        try { await autoLinkMyMember(); } catch (e) { console.warn(e); }
-        await runPersonalBudgetRewards();
-
-        state.hideBalance = !!(await FinDB.getAppSetting('hideBalance'));
-        $('#toggle-hide-balance').checked = state.hideBalance;
-
-        await wireGlobalEventsOnce();
-        renderAll();
-        showScreen('home');
-        hideLoadingOverlay();
+        if (hadLocal) {
+            // ja tem dados neste aparelho: mostra e sincroniza em seguida
+            await showHomeFromLocal();
+            const applied = await pullAndSettle(currentId);
+            if (applied) renderAll(); else renderDrawerFamily();
+        } else {
+            // primeiro acesso neste aparelho: pull antes de mostrar (evita flash de tela vazia)
+            await pullAndSettle(currentId);
+            await showHomeFromLocal();
+        }
 
         // pull periodico em background
         startBackgroundSync();
@@ -902,7 +998,7 @@
         const localList = await FinDB.listFamilies();
         const serverIds = new Set(serverFamilies.map(f => f.id));
         for (const f of serverFamilies) {
-            await FinDB.upsertFamily({ id: f.id, name: f.name, role: f.role, ownerId: f.owner_id });
+            await FinDB.upsertFamily({ id: f.id, name: f.name, role: f.role, ownerId: f.owner_id, memberId: f.member_id || null });
         }
         for (const lf of localList) {
             if (!serverIds.has(lf.id)) {
@@ -912,15 +1008,18 @@
     }
 
     let _bgSyncTimer = null;
+    let _bgSyncVisibilityWired = false;
+    // apos sincronizar, apura o orcamento pessoal (vira o mes => premio de moedas)
+    const syncAndSettle = () => FinDB.sync.full()
+        .then((r) => { if (r && r.pull && r.pull.ok) return runPersonalBudgetRewards(); })
+        .catch(() => {});
     function startBackgroundSync() {
         if (_bgSyncTimer) clearInterval(_bgSyncTimer);
-        // apos sincronizar, apura o orcamento pessoal (vira o mes => premio de moedas)
-        const syncAndSettle = () => FinDB.sync.full()
-            .then((r) => { if (r && r.pull && r.pull.ok) return runPersonalBudgetRewards(); })
-            .catch(() => {});
         _bgSyncTimer = setInterval(syncAndSettle, 30000);
+        if (_bgSyncVisibilityWired) return;
+        _bgSyncVisibilityWired = true;
         document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible') {
+            if (document.visibilityState === 'visible' && _bgSyncTimer) {
                 syncAndSettle();
             }
         });
@@ -1062,6 +1161,7 @@
             actions.querySelector('[data-invite-mode="wrong-account"]').hidden = false;
             $('#btn-invite-logout').onclick = async () => {
                 try { await FinAuth.logout(); } catch {}
+                await forgetCachedSession();
                 location.reload();
             };
         } else {
@@ -1109,7 +1209,7 @@
     async function logoutAndRestart() {
         try { await FinAuth.logout(); } catch {}
         // limpa contexto local; mantem dbs IndexedDB para offline futuro
-        state.user = null;
+        await forgetCachedSession();
         state.serverFamilies = [];
         state.currentFamily = null;
         if (_bgSyncTimer) clearInterval(_bgSyncTimer);
@@ -1239,6 +1339,21 @@
         if (state.currentScreen === 'personal-budget') renderPersonalBudget();
     }
 
+    /** Boot: so o que aparece na tela inicial; as outras telas renderizam logo depois, sem travar a abertura. */
+    function renderBoot() {
+        renderDrawerFamily();
+        renderHome();
+        const rest = () => {
+            renderTransactions();
+            renderAccounts();
+            renderCards();
+            renderCategoriesScreen();
+            renderTransfers();
+        };
+        if (window.requestIdleCallback) requestIdleCallback(rest, { timeout: 1000 });
+        else setTimeout(rest, 50);
+    }
+
     // ---- Vinculo usuario <-> membro (perfil/avatar proprio) ----
     state.memberLinks = {}; // memberId -> userId (quem e dono de cada perfil)
 
@@ -1253,6 +1368,7 @@
         if (state.currentFamily) state.currentFamily.member_id = id;
         const f = state.serverFamilies.find(x => state.currentFamily && x.id === state.currentFamily.id);
         if (f) f.member_id = id;
+        if (state.currentFamily) FinDB.upsertFamily({ id: state.currentFamily.id, memberId: id }).catch(() => {});
         if (state.user) {
             for (const k of Object.keys(state.memberLinks)) {
                 if (state.memberLinks[k] === state.user.id) delete state.memberLinks[k];
@@ -1285,6 +1401,8 @@
     // Retorna o membro vinculado ou null.
     async function autoLinkMyMember() {
         if (!state.user || !state.currentFamily) return getMyMember();
+        // o /me ja traz o member_id do usuario; so consulta os vinculos se ainda nao tiver perfil
+        if (getMyMember()) return getMyMember();
         await refreshMemberLinks();
         const mine = getMyMember();
         if (mine) return mine;
@@ -1345,9 +1463,27 @@
         $$('.screen').forEach(s => s.classList.toggle('active', s.id === 'screen-' + name));
         state.currentScreen = name;
         window.scrollTo(0, 0);
-        if (name === 'reports' && window.FinReports) {
-            try { window.FinReports.onShow(); } catch (e) { console.warn('FinReports.onShow', e); }
+        if (name === 'reports') {
+            loadReports()
+                .then(() => { if (state.currentScreen === 'reports') window.FinReports.onShow(); })
+                .catch((e) => { console.warn('FinReports.onShow', e); toast('Não foi possível abrir os relatórios.'); });
         }
+    }
+
+    // reports.js so e baixado quando a tela de relatorios e aberta
+    let _reportsPromise = null;
+    function loadReports() {
+        if (window.FinReports) return Promise.resolve();
+        if (!_reportsPromise) {
+            _reportsPromise = new Promise((resolve, reject) => {
+                const s = document.createElement('script');
+                s.src = '/reports.js';
+                s.onload = resolve;
+                s.onerror = () => { _reportsPromise = null; reject(new Error('Falha ao carregar reports.js')); };
+                document.head.appendChild(s);
+            });
+        }
+        return _reportsPromise;
     }
 
     // ============== Drawer / sheets ==============
@@ -4082,7 +4218,6 @@
             familyName: () => (state.currentFamily && state.currentFamily.name) || 'FIN',
             userName: () => (state.user && (state.user.displayName || state.user.email)) || ''
         };
-        if (window.FinReports) window.FinReports.init();
 
         // close-sheet buttons
         $$('[data-close-sheet]').forEach(b => b.addEventListener('click', () => closeSheet(b.dataset.closeSheet)));

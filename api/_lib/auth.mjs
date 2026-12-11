@@ -3,7 +3,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { exec, one } from './db.mjs';
+import { exec, one, batchRows } from './db.mjs';
 import { parseCookies, setCookie, clearCookie, unauthorized, forbidden } from './http.mjs';
 
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30;       // 30 dias
@@ -51,18 +51,21 @@ export async function destroySession(token) {
     await exec(`DELETE FROM sessions WHERE token = ?`, [token]);
 }
 
+const SESSION_SQL =
+    `SELECT s.token, s.user_id, s.expires_at, u.email, u.display_name
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+      WHERE s.token = ?`;
+
 export async function getSessionUser(token) {
     if (!token) return null;
-    const row = await one(
-        `SELECT s.token, s.user_id, s.expires_at, u.email, u.display_name
-           FROM sessions s
-           JOIN users u ON u.id = s.user_id
-          WHERE s.token = ?`,
-        [token]
-    );
+    return sessionRowToUser(await one(SESSION_SQL, [token]));
+}
+
+async function sessionRowToUser(row) {
     if (!row) return null;
     if (row.expires_at < Date.now()) {
-        await destroySession(token);
+        await destroySession(row.token);
         return null;
     }
     return {
@@ -83,6 +86,27 @@ export async function requireAuth(req, res) {
         return null;
     }
     return user;
+}
+
+/**
+ * Como requireAuth, mas executa consultas extras na mesma ida ao banco.
+ * extra(token) devolve [{ sql, args }]; essas consultas devem filtrar pela sessao
+ * (JOIN sessions s ... WHERE s.token = ?), pois rodam antes da sessao ser validada.
+ * Retorna { user, results } (um array de linhas por consulta extra) ou null (401 enviado).
+ */
+export async function requireAuthWith(req, res, extra) {
+    const token = parseCookies(req)[COOKIE_NAME];
+    if (!token) {
+        unauthorized(res, 'auth_required');
+        return null;
+    }
+    const [session, ...results] = await batchRows([{ sql: SESSION_SQL, args: [token] }, ...extra(token)]);
+    const user = await sessionRowToUser(session[0]);
+    if (!user) {
+        unauthorized(res, 'auth_required');
+        return null;
+    }
+    return { user, results };
 }
 
 export function setSessionCookie(res, token) {
