@@ -1475,43 +1475,9 @@
         $('#hud-streak').textContent = String(hud.familyStreak || 0);
         const top = hud.board && hud.board[0];
         const topName = top ? top.member.name : '—';
-        $('#hud-sub').textContent = hud.familyStreak
-            ? `${hud.familyStreak} dia${hud.familyStreak > 1 ? 's' : ''} · líder: ${topName}`
-            : 'Registre algo hoje para acender o streak';
-
-        const quest = $('#hud-quest');
-        if (hud.challenge && hud.challenge.status === 'active') {
-            quest.hidden = false;
-            quest.textContent = `${hud.challenge.title}: ${hud.challenge.progress_value || 0}/${hud.challenge.target_value || 7}`;
-        } else {
-            quest.hidden = true;
-        }
-
-        const budgets = $('#hud-budgets');
-        if (hud.budgetAlerts && hud.budgetAlerts.length) {
-            budgets.hidden = false;
-            budgets.innerHTML = hud.budgetAlerts.map(b => `
-                <div class="hud-budget-row">
-                    <span>${escapeHTML(b.name)}</span>
-                    <div class="hud-budget-bar ${b.status}"><span style="width:${Math.min(100, b.pct)}%"></span></div>
-                    <span>${b.pct}%</span>
-                </div>`).join('');
-        } else {
-            budgets.hidden = true;
-            budgets.innerHTML = '';
-        }
-
-        const goalEl = $('#hud-goal');
-        if (hud.featuredGoal) {
-            const g = hud.featuredGoal;
-            const pct = g.target_amount > 0 ? Math.min(100, Math.round((g.current_amount / g.target_amount) * 100)) : 0;
-            goalEl.hidden = false;
-            goalEl.innerHTML = `Meta: <strong>${escapeHTML(g.title)}</strong> · ${fmtBRL(g.current_amount)} / ${fmtBRL(g.target_amount)}
-                <div class="goal-meter"><span style="width:${pct}%"></span></div>`;
-        } else {
-            goalEl.hidden = true;
-            goalEl.innerHTML = '';
-        }
+        $('#hud-sub').textContent = `Primeiro do ranking: ${topName}`;
+        const famName = state.currentFamily && state.currentFamily.name;
+        $('#hud-title').textContent = famName ? `Família ${famName} hoje` : 'Família hoje';
     }
 
     function renderDonut(cats, total) {
