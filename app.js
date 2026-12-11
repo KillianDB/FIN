@@ -1975,7 +1975,6 @@
         $$('#screen-family-play .play-pane').forEach(p => p.classList.toggle('active', p.dataset.playPane === state.playTab));
 
         const hud = FinDB.game.homeHud();
-        $('#play-mascot').textContent = mascotEmoji(hud.mascotStage);
         $('#play-family-streak').textContent = `${hud.familyStreak || 0} dia${hud.familyStreak > 1 ? 's' : ''}`;
 
         const boardList = $('#play-board-list');

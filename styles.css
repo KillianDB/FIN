@@ -1724,7 +1724,7 @@ html[data-theme="light"] .drawer {
 .play-tabs {
     display: flex;
     gap: 6px;
-    padding: 0 16px 12px;
+    padding: 12px 16px 12px;
     overflow-x: auto;
 }
 .play-tab {
@@ -1754,7 +1754,8 @@ html[data-theme="light"] .drawer {
     border: 1px solid var(--line);
     margin-bottom: 12px;
 }
-.play-mascot { font-size: 36px; }
+.play-mascot { width: 40px; height: 40px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; }
+.play-mascot img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .play-hero-title { color: var(--text-dim); font-size: 12px; }
 .play-hero-value { font-size: 20px; font-weight: 700; }
 .play-challenge {
