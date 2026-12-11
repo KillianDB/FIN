@@ -1329,6 +1329,9 @@
         $$('.screen').forEach(s => s.classList.toggle('active', s.id === 'screen-' + name));
         state.currentScreen = name;
         window.scrollTo(0, 0);
+        if (name === 'reports' && window.FinReports) {
+            try { window.FinReports.onShow(); } catch (e) { console.warn('FinReports.onShow', e); }
+        }
     }
 
     // ============== Drawer / sheets ==============
@@ -3721,6 +3724,16 @@
         // ===== REPORTS & DATA =====
         $('#btn-export-db').addEventListener('click', () => { exportFamily(); });
         $('#btn-import-db').addEventListener('click', () => { importFamily(); });
+
+        // Ponte para o modulo de relatorios (reports.js): graficos, PDF, Excel e importacao
+        window.FinUI = {
+            toast, openSheet, closeSheet, renderAll, fmtBRL, isoDate, parseISO, escapeHTML,
+            colors: COLORS,
+            myMemberId: () => (state.currentFamily && state.currentFamily.member_id) || null,
+            familyName: () => (state.currentFamily && state.currentFamily.name) || 'FIN',
+            userName: () => (state.user && (state.user.displayName || state.user.email)) || ''
+        };
+        if (window.FinReports) window.FinReports.init();
 
         // close-sheet buttons
         $$('[data-close-sheet]').forEach(b => b.addEventListener('click', () => closeSheet(b.dataset.closeSheet)));

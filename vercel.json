@@ -1,6 +1,9 @@
 {
     "$schema": "https://openapi.vercel.sh/vercel.json",
     "cleanUrls": true,
+    "functions": {
+        "api/sync/index.mjs": { "maxDuration": 60 }
+    },
     "rewrites": [
         { "source": "/invite/:token", "destination": "/index" },
         { "source": "/auth/magic/:token", "destination": "/index" }

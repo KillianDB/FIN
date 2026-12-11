@@ -1292,6 +1292,50 @@
         return out;
     }
 
+    /**
+     * Importacao em lote (ex.: planilha Excel). So ADICIONA lancamentos: nunca altera
+     * nem apaga os existentes. Faz uma unica persistencia no final e nao gera XP.
+     * items: [{ type, amount, accountId, creditCardId, categoryId, date, comment, tags }]
+     * Retorna { added, failed: [{ index, error }] }.
+     */
+    async function txBulkImport(items) {
+        const list = Array.isArray(items) ? items : [];
+        const failed = [];
+        let added = 0;
+        run('BEGIN');
+        try {
+            list.forEach((it, index) => {
+                try {
+                    const src = resolveTxSource({
+                        accountId: it.accountId, creditCardId: it.creditCardId, payerId: it.payerId, type: it.type
+                    });
+                    const id = uid(); const ts = nowMs();
+                    run(
+                        `INSERT INTO transactions(
+                            id,family_id,type,amount,payer_id,account_id,category_id,date,comment,
+                            credit_card_id,created_at,updated_at
+                         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+                        [id, fid(), it.type, Number(it.amount), src.payerId, src.accountId,
+                         it.categoryId || null, it.date, it.comment || null, src.creditCardId, ts, ts]
+                    );
+                    if (Array.isArray(it.tags) && it.tags.length) {
+                        // _setTags e async, mas so usa run/one (sincronos): nao ha await real.
+                        _setTags(id, it.tags);
+                    }
+                    added++;
+                } catch (e) {
+                    failed.push({ index, error: (e && e.message) || String(e) });
+                }
+            });
+            run('COMMIT');
+        } catch (e) {
+            try { run('ROLLBACK'); } catch (_) {}
+            throw e;
+        }
+        if (added) await persist();
+        return { added, failed };
+    }
+
     async function txUpdate(id, { type, amount, payerId, accountId, categoryId, date, comment, splits, tags,
                                   creditCardId, installmentGroupId, installmentNumber, installmentCount, purchaseDate }) {
         const ts = nowMs();
@@ -1787,25 +1831,43 @@
         const total = countChanges(changes);
         if (!total) { _syncing = false; return { ok: true, pushed: 0 }; }
         emitSync({ phase: 'push', running: true, count: total });
-        let res;
-        try {
-            res = await fetch(`/api/sync?familyId=${encodeURIComponent(fId)}`, {
-                method: 'POST',
-                credentials: 'include',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ changes })
-            });
-        } catch (e) {
-            _syncing = false;
-            emitSync({ phase: 'push', running: false, error: 'offline' });
-            return { ok: false, reason: 'offline' };
+        // Envia em lotes (ex.: importacao de milhares de lancamentos) para nao estourar
+        // limite de corpo/tempo da funcao serverless. O servidor e idempotente (LWW).
+        const CHUNK = 250;
+        const batches = [];
+        let cur = {}, curN = 0;
+        for (const t of Object.keys(changes)) {
+            for (const row of changes[t]) {
+                (cur[t] = cur[t] || []).push(row);
+                if (++curN >= CHUNK) { batches.push(cur); cur = {}; curN = 0; }
+            }
+        }
+        if (curN) batches.push(cur);
+
+        let data = { applied: 0, skipped: 0, now: 0 };
+        for (const part of batches) {
+            let res;
+            try {
+                res = await fetch(`/api/sync?familyId=${encodeURIComponent(fId)}`, {
+                    method: 'POST',
+                    credentials: 'include',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ changes: part })
+                });
+            } catch (e) {
+                _syncing = false;
+                emitSync({ phase: 'push', running: false, error: 'offline' });
+                return { ok: false, reason: 'offline' };
+            }
+            if (!res.ok) {
+                _syncing = false;
+                emitSync({ phase: 'push', running: false, error: 'http_' + res.status });
+                return { ok: false, reason: 'http_' + res.status };
+            }
+            const d = await res.json();
+            data = { applied: data.applied + (d.applied || 0), skipped: data.skipped + (d.skipped || 0), now: d.now };
         }
         _syncing = false;
-        if (!res.ok) {
-            emitSync({ phase: 'push', running: false, error: 'http_' + res.status });
-            return { ok: false, reason: 'http_' + res.status };
-        }
-        const data = await res.json();
         // Atualiza marca de ultimo pull para o "now" do servidor pos-push para
         // evitar reenviar os mesmos itens no proximo push.
         await setLastPulledAt(fId, data.now);
@@ -2400,6 +2462,7 @@
             members: cardMembersList, memberIds: cardMemberIds, forMember: cardsForMember
         },
         tx:         { list: txList, get: txGet, create: txCreate, update: txUpdate, remove: txDelete,
+                      bulkImport: txBulkImport,
                       createInstallments: txCreateInstallments, previewInstallments,
                       firstDueDate, installmentDueDates,
                       aggregateByCategory: txAggregateByCategory, total: txTotal, balance: memberBalance },

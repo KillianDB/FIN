@@ -1815,3 +1815,120 @@ html[data-theme="light"] .drawer {
     background: var(--success);
 }
 
+
+/* ======= RELATORIOS: filtros, graficos, top 3, importacao ======= */
+.rep-filters {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px 12px;
+    padding: 12px 16px 4px;
+}
+.rep-filter.wide { grid-column: 1 / -1; }
+.rep-filter .field-label { margin-bottom: 4px; }
+.rep-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    background: var(--header);
+    border-bottom: 1px solid var(--line);
+    margin-top: 10px;
+}
+.rep-tab {
+    background: transparent;
+    border: 0;
+    color: var(--text-dim);
+    font-weight: 700;
+    font-size: 14px;
+    padding: 14px 0;
+    cursor: pointer;
+    position: relative;
+    letter-spacing: .8px;
+}
+.rep-tab.active { color: var(--text); }
+.rep-tab.active::after {
+    content: '';
+    position: absolute;
+    left: 16%;
+    right: 16%;
+    bottom: 0;
+    height: 3px;
+    background: var(--success);
+    border-radius: 2px 2px 0 0;
+}
+.rep-card {
+    background: var(--surface);
+    border-radius: var(--radius);
+    margin: 12px 16px;
+    padding: 14px 12px;
+    box-shadow: var(--shadow-soft);
+}
+.rep-gran {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 0 4px 6px;
+}
+.rep-gran-btn {
+    background: transparent;
+    border: 0;
+    color: var(--text-dim);
+    font-size: 14px;
+    padding: 6px 2px;
+    cursor: pointer;
+    position: relative;
+    white-space: nowrap;
+}
+.rep-gran-btn.active { color: var(--success); }
+.rep-gran-btn.active::after {
+    content: '';
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    height: 2px;
+    background: var(--success);
+    border-radius: 2px;
+}
+.rep-chart svg { width: 100%; height: auto; display: block; }
+.rep-chart .bar { cursor: pointer; transition: opacity .15s; }
+.rep-chart .bar:hover, .rep-chart .bar.sel { opacity: .75; }
+.rep-chart text { fill: var(--text-dim); font-size: 11px; font-family: inherit; }
+.rep-chart .axis { stroke: var(--overlay-3); stroke-width: 1; }
+.rep-readout { text-align: center; min-height: 18px; margin-top: 4px; }
+.rep-legend {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 14px;
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--text-dim);
+}
+.rep-legend .dot {
+    display: inline-block;
+    width: 9px; height: 9px;
+    border-radius: 50%;
+    margin-right: 5px;
+}
+.rep-empty { text-align: center; color: var(--text-dim); padding: 22px 0; font-size: 13px; }
+.rep-top-row { display: grid; grid-template-columns: 28px 1fr auto; gap: 4px 10px; align-items: center; padding: 8px 4px; }
+.rep-top-rank {
+    width: 24px; height: 24px; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700; color: var(--on-accent);
+}
+.rep-top-name { font-size: 14px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rep-top-amount { font-size: 14px; font-weight: 600; }
+.rep-top-bar { grid-column: 2 / -1; height: 6px; background: var(--overlay-2); border-radius: 4px; overflow: hidden; }
+.rep-top-bar span { display: block; height: 100%; border-radius: 4px; }
+.rep-top-pct { grid-column: 2 / -1; font-size: 11px; color: var(--text-dim); }
+.rep-actions { grid-template-columns: repeat(3, 1fr); }
+.rep-actions .action-card[disabled] { opacity: .5; pointer-events: none; }
+
+.import-body { max-height: 52vh; overflow-y: auto; font-size: 14px; }
+.import-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.import-sum > div { background: var(--overlay); border-radius: 12px; padding: 10px 12px; }
+.import-sum b { display: block; font-size: 18px; }
+.import-sum span { color: var(--text-dim); font-size: 12px; }
+.import-sec { margin: 12px 0 6px; font-size: 13px; color: var(--text-dim); }
+.import-map { display: grid; grid-template-columns: 1fr; gap: 4px; margin-bottom: 8px; }
+.import-map select { width: 100%; }
+.import-note { background: var(--primary-soft); color: var(--primary-2); border-radius: 12px; padding: 10px 12px; font-size: 13px; line-height: 1.45; margin-top: 10px; }
+.import-warn { background: var(--warn-soft); color: var(--warn); border-radius: 12px; padding: 10px 12px; font-size: 13px; line-height: 1.45; margin-top: 10px; }
