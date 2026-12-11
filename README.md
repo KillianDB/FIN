@@ -11,6 +11,8 @@ PWA de gestão financeira familiar com:
 - Funcionalidades clássicas: despesas, renda, categorias, transferências, divisão de despesas (igual ou %), filtros por membro/data/etiqueta.
 - **Gamificação familiar:** perfil do membro (`adult` / `teen` / `child` — membros já existentes fazem backfill para `adult`), streak, XP/FinCoins, placar semanal, recompensas cosméticas, metas, missões e desafio coop.
 
+- **Orçamento Pessoal** (menu lateral): cada membro informa quanto ganha por mês e define o percentual para categorias de despesa (ex.: 50% casa, 30% alimentação, 10% diversão em família, 10% investimentos). É **particular** (só o usuário que criou vê; fica vinculado a ele no banco e o servidor nem entrega aos outros) ou **compartilhado com a família** (os outros veem, só o dono edita). Fechou o mês com **todas** as categorias dentro do limite (e com ao menos uma despesa lançada) → **+30 moedas** no dia 1º do mês seguinte.
+
 ## Stack
 
 - **Frontend:** PWA estática (HTML + CSS + JS), `sql.js` (WebAssembly) para SQLite local, IndexedDB para persistir o `.db` por família, Service Worker para offline.
@@ -184,6 +186,15 @@ Todas com `family_id`, `updated_at`, `deleted_at`:
 - **members**, **categories**, **transactions**, **transaction_splits**,
   **tags**, **transaction_tags**, **transfers**
 
+### Orçamento pessoal (privacidade por usuário)
+
+- **personal_budgets** — `id, family_id, owner_user_id, member_id, monthly_income, visibility ('private'|'family'), start_month, ...`
+- **personal_budget_items** — `id, family_id, budget_id, owner_user_id, category_id, percent, visibility, ...`
+- Exceção à regra "toda a família vê tudo": `GET /api/sync` só devolve linhas com `owner_user_id` = usuário logado ou `visibility = 'family'`; `POST /api/sync` só aceita escrita do dono (o `owner_user_id` e o `member_id` são forçados pelo servidor).
+- Ao voltar de "família" para "particular", os outros aparelhos recebem um *tombstone* sem conteúdo e apagam a cópia local.
+- O prêmio é apurado no app (login, sync e troca de família): cada mês fechado é apurado **uma vez** (`xp_events` com id `pb_<orcamento>_<AAAA-MM>`, `source='personal_budget'`), então editar o orçamento depois não reabre o mês e dois aparelhos não pagam em dobro. Só valem meses a partir do mês de criação do orçamento (até 12 meses para trás).
+- **Após atualizar o código, rode `npm run migrate`** para criar as duas tabelas no Turso (sem isso o `/api/sync` falha).
+
 ## Backup / portabilidade
 
 - **Servidor:** os dados ficam no Turso. Use `turso db shell finmanager` para backup/inspeção.
@@ -195,7 +206,7 @@ Todas com `family_id`, `updated_at`, `deleted_at`:
 - **admin**: pode convidar e revogar convites, renomear família, remover outros membros.
 - **member**: acesso normal aos dados, pode criar/editar/apagar seus próprios e os comuns.
 
-> Todo membro vê e edita os dados da família. Auditoria por usuário não é implementada (apenas o `created_at`/`updated_at` da linha — sem autoria por usuário).
+> Todo membro vê e edita os dados da família (exceto o **Orçamento Pessoal**, que é particular por padrão). Auditoria por usuário não é implementada (apenas o `created_at`/`updated_at` da linha — sem autoria por usuário).
 
 ## Comandos úteis
 

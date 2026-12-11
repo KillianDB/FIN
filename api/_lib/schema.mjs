@@ -420,6 +420,42 @@ CREATE TABLE IF NOT EXISTS family_challenges (
     FOREIGN KEY (family_id) REFERENCES families(id)
 );
 CREATE INDEX IF NOT EXISTS idx_fchal_family ON family_challenges(family_id, updated_at);
+
+-- ===== Orcamento pessoal =====
+-- PRIVACIDADE: estas duas tabelas NAO seguem a regra "toda a familia ve tudo".
+-- O /api/sync so entrega linhas com owner_user_id = usuario logado ou visibility = 'family'.
+-- Um orcamento por usuario por familia (monthly_income = quanto ganha por mes).
+
+CREATE TABLE IF NOT EXISTS personal_budgets (
+    id              TEXT PRIMARY KEY,
+    family_id       TEXT NOT NULL,
+    owner_user_id   TEXT NOT NULL,
+    member_id       TEXT NOT NULL,
+    monthly_income  REAL NOT NULL DEFAULT 0,
+    visibility      TEXT NOT NULL DEFAULT 'private' CHECK(visibility IN ('private','family')),
+    start_month     TEXT,                 -- 'YYYY-MM' do primeiro mes que vale para o premio
+    created_at      INTEGER NOT NULL,
+    updated_at      INTEGER NOT NULL,
+    deleted_at      INTEGER,
+    FOREIGN KEY (family_id) REFERENCES families(id)
+);
+CREATE INDEX IF NOT EXISTS idx_pbudgets_family ON personal_budgets(family_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_pbudgets_owner  ON personal_budgets(owner_user_id);
+
+CREATE TABLE IF NOT EXISTS personal_budget_items (
+    id              TEXT PRIMARY KEY,
+    family_id       TEXT NOT NULL,
+    budget_id       TEXT NOT NULL,
+    owner_user_id   TEXT NOT NULL,
+    category_id     TEXT NOT NULL,
+    percent         REAL NOT NULL DEFAULT 0,
+    visibility      TEXT NOT NULL DEFAULT 'private' CHECK(visibility IN ('private','family')),
+    updated_at      INTEGER NOT NULL,
+    deleted_at      INTEGER,
+    FOREIGN KEY (family_id) REFERENCES families(id)
+);
+CREATE INDEX IF NOT EXISTS idx_pbitems_family ON personal_budget_items(family_id, updated_at);
+CREATE INDEX IF NOT EXISTS idx_pbitems_budget ON personal_budget_items(budget_id);
 `;
 
 /** Lista das tabelas de dados sincronizaveis e suas colunas (para o sync). */
@@ -482,7 +518,28 @@ export const SYNC_TABLES = {
     family_challenges: [
         'id','family_id','code','title','description','target_value','progress_value','status',
         'starts_on','ends_on','reward_code','created_at','updated_at','deleted_at'
+    ],
+    personal_budgets: [
+        'id','family_id','owner_user_id','member_id','monthly_income','visibility','start_month',
+        'created_at','updated_at','deleted_at'
+    ],
+    personal_budget_items: [
+        'id','family_id','budget_id','owner_user_id','category_id','percent','visibility','updated_at','deleted_at'
     ]
+};
+
+/**
+ * Tabelas com privacidade por usuario (nao entregues a toda a familia).
+ * `hidden` = valores de uma linha "tombstone" enviada a quem NAO pode ver o conteudo
+ * (serve apenas para apagar copias locais quando o dono volta para "particular").
+ */
+export const PRIVATE_TABLES = {
+    personal_budgets: {
+        hidden: { owner_user_id: '', member_id: '', monthly_income: 0, visibility: 'private', start_month: null, created_at: 0 }
+    },
+    personal_budget_items: {
+        hidden: { budget_id: '', owner_user_id: '', category_id: '', percent: 0, visibility: 'private' }
+    }
 };
 
 /** Colunas novas em tabelas ja existentes (migrate.mjs aplica via ALTER se faltarem). */

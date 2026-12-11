@@ -728,6 +728,9 @@
         bankForm: { id: null, name: '', memberId: null, icon: 'bank', color: '#78d68c', initialBalance: '', initialBalanceDate: '' },
         memberFormReturnTo: 'families', // 'families' | 'account-form'
         playTab: 'board',
+        // orcamento pessoal: form { income, visibility, items:[{categoryId, percent}] }
+        pbForm: { income: '', visibility: 'private', items: [], isEdit: false },
+        pbOfflineUserId: null,
         playRewardMemberId: null,
         goalContributeId: null,
         // credit card form
@@ -808,6 +811,10 @@
             // sem rede? deixa entrar com a ultima familia local que tinha
             const localId = await FinDB.getCurrentFamilyId();
             if (localId) {
+                try {
+                    state.pbOfflineUserId = (await FinDB.getAppSetting('lastUserId')) || null;
+                    FinDB.setCurrentUser(state.pbOfflineUserId);
+                } catch {}
                 const localFam = await FinDB.getFamily(localId);
                 await FinDB.openFamily(localId, { name: localFam && localFam.name });
                 state.serverFamilies = (await FinDB.listFamilies()).map(f => ({ id: f.id, name: f.name, role: f.role || 'member' }));
@@ -827,6 +834,11 @@
     }
 
     async function onLoggedIn(serverFamilies) {
+        // dados pessoais (orcamento pessoal) so sincronizam/aparecem para o usuario logado
+        if (state.user && state.user.id) {
+            FinDB.setCurrentUser(state.user.id);
+            try { await FinDB.setAppSetting('lastUserId', state.user.id); } catch {}
+        }
         // sincroniza registry local com lista do servidor
         await reconcileFamiliesFromServer(serverFamilies || []);
         state.serverFamilies = serverFamilies || [];
@@ -862,6 +874,7 @@
         } catch (e) { console.warn('pull falhou', e); }
 
         try { await autoLinkMyMember(); } catch (e) { console.warn(e); }
+        await runPersonalBudgetRewards();
 
         state.hideBalance = !!(await FinDB.getAppSetting('hideBalance'));
         $('#toggle-hide-balance').checked = state.hideBalance;
@@ -901,12 +914,14 @@
     let _bgSyncTimer = null;
     function startBackgroundSync() {
         if (_bgSyncTimer) clearInterval(_bgSyncTimer);
-        _bgSyncTimer = setInterval(() => {
-            FinDB.sync.full().catch(() => {});
-        }, 30000);
+        // apos sincronizar, apura o orcamento pessoal (vira o mes => premio de moedas)
+        const syncAndSettle = () => FinDB.sync.full()
+            .then((r) => { if (r && r.pull && r.pull.ok) return runPersonalBudgetRewards(); })
+            .catch(() => {});
+        _bgSyncTimer = setInterval(syncAndSettle, 30000);
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'visible') {
-                FinDB.sync.full().catch(() => {});
+                syncAndSettle();
             }
         });
     }
@@ -1221,6 +1236,7 @@
         renderCards();
         renderCategoriesScreen();
         renderTransfers();
+        if (state.currentScreen === 'personal-budget') renderPersonalBudget();
     }
 
     // ---- Vinculo usuario <-> membro (perfil/avatar proprio) ----
@@ -2246,6 +2262,359 @@
         } catch (e) { toast(e.message || e); }
     }
 
+    // ============== ORÇAMENTO PESSOAL ==============
+    // Cada membro define quanto ganha por mês e quanto (%) reserva para cada categoria.
+    // "Particular" => so o usuario que criou ve (o servidor nem entrega aos outros).
+    // "Familia"    => os demais membros veem, somente leitura.
+    // Mes fechado com todas as categorias dentro do limite => +30 moedas no dia 1 do mes seguinte.
+
+    function pbUserId() { return (state.user && state.user.id) || state.pbOfflineUserId || null; }
+
+    function pbFmtPct(n) {
+        const v = Math.round((Number(n) || 0) * 100) / 100;
+        return String(v).replace('.', ',');
+    }
+    function pbMonthLabel(key) {
+        const [y, m] = String(key).split('-').map(Number);
+        const s = new Date(y, m - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+        return s.charAt(0).toUpperCase() + s.slice(1);
+    }
+    function pbMonthName(key) {
+        const [y, m] = String(key).split('-').map(Number);
+        return new Date(y, m - 1, 1).toLocaleDateString('pt-BR', { month: 'long' });
+    }
+
+    /** Apura meses encerrados e paga o premio. Nunca lanca erro (roda em login/sync). */
+    async function runPersonalBudgetRewards() {
+        try {
+            const uid = pbUserId();
+            if (!uid) return;
+            const awards = await FinDB.personalBudget.processRewards(uid);
+            if (!awards.length) return;
+            const total = awards.reduce((s, a) => s + a.coins, 0);
+            const months = awards.map(a => pbMonthName(a.month)).join(', ');
+            toast(`🪙 Orçamento cumprido (${months}): +${total} moedas!`);
+            if (state.currentScreen === 'family-play') renderFamilyPlay();
+            if (state.currentScreen === 'personal-budget') renderPersonalBudget();
+        } catch (e) { console.warn('orcamento pessoal: apuracao falhou', e); }
+    }
+
+    function pbLinesHTML(ev) {
+        return ev.lines.map(l => {
+            const over = l.status === 'over';
+            const note = over
+                ? `passou ${fmtBRL(-l.remaining)}`
+                : `resta ${fmtBRL(l.remaining)}`;
+            return `
+                <div class="pb-line">
+                    <div class="pb-line-top">
+                        ${catIconHTML({ icon: l.icon, color: l.color }, { sm: true })}
+                        <div class="name">${escapeHTML(l.name)}
+                            <div class="sub">${pbFmtPct(l.percent)}% · limite ${fmtBRL(l.limit)}</div>
+                        </div>
+                        <div class="pb-line-amt ${over ? 'over' : ''}">${fmtBRL(l.spent)}
+                            <div class="muted small">${note}</div>
+                        </div>
+                    </div>
+                    <div class="hud-budget-bar ${l.status}"><span style="width:${Math.min(100, l.pct)}%"></span></div>
+                </div>`;
+        }).join('');
+    }
+
+    function renderPersonalBudget() {
+        const mine = $('#pb-mine');
+        const sharedEl = $('#pb-shared');
+        const btn = $('#btn-pb-edit');
+        if (!mine || !sharedEl || !btn) return;
+
+        const API = FinDB.personalBudget;
+        const uid = pbUserId();
+        const me = getMyMember();
+        const cur = API.monthKey();
+        const budget = uid && me ? API.get(uid) : null;
+
+        if (!uid || !me) {
+            btn.textContent = 'Vincular meu perfil';
+            btn.dataset.mode = 'link';
+            mine.innerHTML = `<div class="pb-card"><div class="pb-empty">
+                <strong>Vincule o seu perfil</strong><br>
+                O orçamento pessoal fica ligado ao seu usuário e ao seu perfil de membro.
+                Toque no botão abaixo para vincular.</div></div>`;
+        } else if (!budget) {
+            btn.textContent = 'Criar orçamento';
+            btn.dataset.mode = 'edit';
+            mine.innerHTML = `<div class="pb-card"><div class="pb-empty">
+                <strong>Planeje quanto reservar de cada ganho</strong><br>
+                Ex.: você ganha R$ 2.000 por mês → 50% casa, 30% alimentação, 10% diversão em família e 10% investimentos.<br><br>
+                Mantendo as despesas do mês dentro de <strong>todas</strong> as categorias, você ganha
+                <strong>${API.REWARD_COINS} moedas</strong> no dia 1º do mês seguinte.<br><br>
+                Só você vê, a menos que escolha compartilhar com a família.</div></div>`;
+        } else {
+            btn.textContent = 'Editar orçamento';
+            btn.dataset.mode = 'edit';
+            const ev = API.evaluate(budget, cur);
+            const outside = Math.max(0, Math.round((FinDB.tx.total({ type: 'expense', from: ev.from, to: ev.to, memberId: me.id }) - ev.spentTotal) * 100) / 100);
+            const overLines = ev.lines.filter(l => l.status === 'over');
+            const nextName = pbMonthName(API.shiftMonth(cur, 1));
+            let banner;
+            if (overLines.length) {
+                banner = `<div class="pb-banner bad">Passou do limite em <strong>${overLines.map(l => escapeHTML(l.name)).join(', ')}</strong>.
+                    O prêmio de ${escapeHTML(pbMonthName(cur))} não é mais possível — no próximo mês você tenta de novo.</div>`;
+            } else if (!ev.hasSpending) {
+                banner = `<div class="pb-banner warn">Registre suas despesas do mês e feche dentro dos limites para ganhar
+                    <strong>${API.REWARD_COINS} moedas</strong> em 1º de ${escapeHTML(nextName)}.</div>`;
+            } else {
+                banner = `<div class="pb-banner">No caminho! Terminando o mês com todas as categorias dentro do limite, você ganha
+                    <strong>+${API.REWARD_COINS} moedas</strong> em 1º de ${escapeHTML(nextName)}.</div>`;
+            }
+            const stats = FinDB.game.getStats(me.id);
+            const hist = API.history(budget);
+            const histHTML = hist.length ? `
+                <div class="pb-section-title" style="margin-top:14px">Meses anteriores</div>
+                <div class="pb-history">${hist.map(h => {
+                    const name = escapeHTML(pbMonthName(h.month));
+                    if (!h.settled) return `<span class="pb-hist-chip">${name} · apurando</span>`;
+                    return h.rewarded
+                        ? `<span class="pb-hist-chip won">✅ ${name} +${h.coins} 🪙</span>`
+                        : `<span class="pb-hist-chip">${name} · sem prêmio</span>`;
+                }).join('')}</div>` : '';
+            mine.innerHTML = `
+                <div class="pb-card">
+                    <div class="pb-card-head">
+                        ${memberAvatarHTML(me, 22)}
+                        <div class="grow">
+                            <div class="pb-month">${escapeHTML(pbMonthLabel(cur))}</div>
+                            <div class="pb-income">${fmtBRL(ev.income)}<span class="muted small"> / mês</span></div>
+                        </div>
+                        <span class="pb-badge ${budget.visibility === 'family' ? 'family' : ''}">
+                            ${budget.visibility === 'family' ? '👨‍👩‍👧 Família vê' : '🔒 Particular'}</span>
+                    </div>
+                    <div class="pb-summary">
+                        <div class="pb-chip">Planejado<strong>${fmtBRL(ev.plannedTotal)}</strong></div>
+                        <div class="pb-chip ${ev.spentTotal > ev.plannedTotal ? 'over' : ''}">Gasto<strong>${fmtBRL(ev.spentTotal)}</strong></div>
+                        <div class="pb-chip">Livre<strong>${pbFmtPct(ev.freePercent)}%</strong></div>
+                    </div>
+                    ${banner}
+                    <div class="coins-pill" style="margin:12px 0 0">${stats ? (stats.coins || 0) : 0} FinCoins</div>
+                </div>
+                <div class="pb-card">
+                    ${pbLinesHTML(ev)}
+                    ${outside > 0 ? `<div class="muted small" style="margin-top:10px">Despesas em categorias sem limite neste orçamento: ${fmtBRL(outside)}</div>` : ''}
+                    ${histHTML}
+                </div>`;
+        }
+
+        // orcamentos que OUTROS membros escolheram compartilhar (somente leitura)
+        const shared = uid ? API.listShared(uid) : [];
+        if (!shared.length) {
+            sharedEl.innerHTML = '';
+        } else {
+            sharedEl.innerHTML = `<div class="pb-section-title">Compartilhados pela família</div>` + shared.map(b => {
+                const ev = API.evaluate(b, cur);
+                return `
+                    <div class="pb-card">
+                        <div class="pb-card-head">
+                            ${memberAvatarHTML(b.member, 22)}
+                            <div class="grow">
+                                <div class="pb-month">${escapeHTML((b.member && b.member.name) || 'Membro')} · ${escapeHTML(pbMonthLabel(cur))}</div>
+                                <div class="pb-income">${fmtBRL(ev.income)}<span class="muted small"> / mês</span></div>
+                            </div>
+                            <span class="pb-badge family">Somente leitura</span>
+                        </div>
+                        <div style="margin-top:8px">${pbLinesHTML(ev)}</div>
+                    </div>`;
+            }).join('');
+        }
+    }
+
+    async function onPbEditClick() {
+        let me = getMyMember();
+        if (!me) me = await autoLinkMyMember();
+        if (!me) {
+            toast('Vincule seu perfil: toque no seu avatar no menu e use "Este sou eu".');
+            return;
+        }
+        openPbForm();
+    }
+
+    function openPbForm() {
+        const uid = pbUserId();
+        const b = uid ? FinDB.personalBudget.get(uid) : null;
+        state.pbForm = b
+            ? {
+                isEdit: true,
+                income: b.monthly_income,
+                visibility: b.visibility === 'family' ? 'family' : 'private',
+                items: b.items.map(i => ({ categoryId: i.category_id, percent: i.percent }))
+            }
+            : { isEdit: false, income: '', visibility: 'private', items: [] };
+        showScreen('pbudget-form');
+        renderPbForm();
+    }
+
+    function renderPbForm() {
+        const f = state.pbForm;
+        $('#pb-form-title').textContent = f.isEdit ? 'Editar orçamento' : 'Novo orçamento';
+        $('#btn-pb-delete').hidden = !f.isEdit;
+        $('#pb-income').value = f.income === '' || f.income == null ? '' : f.income;
+        $$('input[name="pb-vis"]').forEach(r => { r.checked = r.value === f.visibility; });
+        $('#pb-new-cat').value = '';
+        renderPbItems();
+        updatePbTotals();
+    }
+
+    function renderPbItems() {
+        const f = state.pbForm;
+        const wrap = $('#pb-items');
+        wrap.innerHTML = '';
+        const cats = FinDB.categories.list('expense');
+        f.items.forEach((it, idx) => {
+            const used = new Set(f.items.filter((_, i) => i !== idx).map(x => x.categoryId));
+            const opts = cats.filter(c => !used.has(c.id))
+                .map(c => `<option value="${c.id}" ${c.id === it.categoryId ? 'selected' : ''}>${escapeHTML(c.name)}</option>`)
+                .join('');
+            const row = document.createElement('div');
+            row.className = 'pb-item';
+            row.innerHTML = `
+                <select class="text-input pb-cat" aria-label="Categoria">
+                    ${it.categoryId ? '' : '<option value="" selected disabled>Escolha a categoria</option>'}${opts}
+                </select>
+                <div class="pb-pct-wrap">
+                    <input class="text-input pb-pct" type="number" inputmode="decimal" min="0" max="100" step="0.5"
+                           placeholder="0" aria-label="Percentual" value="${it.percent === '' || it.percent == null ? '' : it.percent}" />
+                    <span class="muted">%</span>
+                </div>
+                <button type="button" class="icon-btn pb-del" aria-label="Remover categoria">
+                    <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+                </button>
+                <div class="pb-amount"></div>`;
+            row.querySelector('.pb-cat').addEventListener('change', (e) => {
+                it.categoryId = e.target.value;
+                renderPbItems();
+                updatePbTotals();
+            });
+            row.querySelector('.pb-pct').addEventListener('input', (e) => {
+                it.percent = e.target.value === '' ? '' : Number(e.target.value);
+                updatePbTotals();
+            });
+            row.querySelector('.pb-del').addEventListener('click', () => {
+                f.items.splice(idx, 1);
+                renderPbItems();
+                updatePbTotals();
+            });
+            wrap.appendChild(row);
+        });
+        if (!f.items.length) {
+            wrap.innerHTML = `<div class="muted small" style="padding:4px 18px 8px">Nenhuma categoria ainda. Ex.: Casa 50%, Alimentação 30%, Diversão em família 10%, Investimentos 10%.</div>`;
+        }
+    }
+
+    function pbFormSum() {
+        return Math.round(state.pbForm.items.reduce((s, i) => s + (Number(i.percent) || 0), 0) * 100) / 100;
+    }
+
+    function updatePbTotals() {
+        const f = state.pbForm;
+        const income = Number($('#pb-income').value) || 0;
+        f.income = $('#pb-income').value === '' ? '' : income;
+        const sum = pbFormSum();
+        const free = Math.round((100 - sum) * 100) / 100;
+        const el = $('#pb-total');
+        el.className = 'pb-total' + (sum > 100.001 ? ' over' : (Math.abs(free) < 0.001 ? ' full' : ''));
+        el.innerHTML = `Distribuído: <strong>${pbFmtPct(sum)}%</strong> · ` +
+            (free >= -0.001 ? `Livre: <strong>${pbFmtPct(Math.max(0, free))}%</strong>` : `Passou <strong>${pbFmtPct(-free)}%</strong> de 100%`);
+        $$('#pb-items .pb-item').forEach((row, i) => {
+            const it = f.items[i];
+            const amt = row.querySelector('.pb-amount');
+            const pct = Number(it && it.percent) || 0;
+            amt.textContent = income > 0 && pct > 0 ? `= ${fmtBRL(income * pct / 100)} por mês` : '';
+        });
+    }
+
+    function pbAddItem(categoryId) {
+        const f = state.pbForm;
+        const cats = FinDB.categories.list('expense');
+        const used = new Set(f.items.map(i => i.categoryId));
+        const cat = categoryId ? cats.find(c => c.id === categoryId) : cats.find(c => !used.has(c.id));
+        if (!cat) {
+            toast('Todas as categorias de despesa já estão no orçamento. Crie uma nova abaixo.');
+            $('#pb-new-cat').focus();
+            return;
+        }
+        const remaining = Math.max(0, Math.round((100 - pbFormSum()) * 100) / 100);
+        f.items.push({ categoryId: cat.id, percent: remaining > 0 ? remaining : '' });
+        renderPbItems();
+        updatePbTotals();
+    }
+
+    async function pbQuickCreateCategory() {
+        const input = $('#pb-new-cat');
+        const name = (input.value || '').trim();
+        if (!name) { toast('Digite o nome da categoria.'); return; }
+        const norm = normName(name);
+        const existing = FinDB.categories.list('expense').find(c => normName(c.name) === norm);
+        if (existing) {
+            if (state.pbForm.items.some(i => i.categoryId === existing.id)) { toast('Essa categoria já está no orçamento.'); return; }
+            pbAddItem(existing.id);
+            input.value = '';
+            return;
+        }
+        try {
+            const created = await FinDB.categories.create({
+                name, type: 'expense',
+                icon: FinDB.categories.suggestIcon(name) || 'tag',
+                color: COLORS[Math.floor(Math.random() * COLORS.length)]
+            });
+            input.value = '';
+            pbAddItem(created.id);
+            renderCategoriesScreen();
+            toast('Categoria criada.');
+        } catch (e) { toast(e.message || e); }
+    }
+
+    async function savePbForm() {
+        const uid = pbUserId();
+        const me = getMyMember();
+        if (!uid || !me) { toast('Vincule seu perfil de membro primeiro.'); return; }
+        const f = state.pbForm;
+        const visEl = document.querySelector('input[name="pb-vis"]:checked');
+        f.visibility = visEl && visEl.value === 'family' ? 'family' : 'private';
+        try {
+            await FinDB.personalBudget.save({
+                userId: uid,
+                memberId: me.id,
+                income: Number($('#pb-income').value),
+                visibility: f.visibility,
+                items: f.items.map(i => ({ categoryId: i.categoryId, percent: Number(i.percent) }))
+            });
+            toast(f.visibility === 'family' ? 'Orçamento salvo e compartilhado com a família.' : 'Orçamento salvo. Só você vê.');
+            showScreen('personal-budget');
+            renderPersonalBudget();
+        } catch (e) { toast(e.message || e); }
+    }
+
+    async function deletePbForm() {
+        const ok = await confirmAction('Apagar orçamento', 'Seu orçamento pessoal será apagado (inclusive para a família, se estiver compartilhado). As moedas já ganhas continuam suas.');
+        if (!ok) return;
+        try {
+            await FinDB.personalBudget.remove(pbUserId());
+            toast('Orçamento apagado.');
+            showScreen('personal-budget');
+            renderPersonalBudget();
+        } catch (e) { toast(e.message || e); }
+    }
+
+    function wirePersonalBudgetEvents() {
+        $('#btn-pb-edit').addEventListener('click', onPbEditClick);
+        $('#btn-pb-save').addEventListener('click', savePbForm);
+        $('#btn-pb-delete').addEventListener('click', deletePbForm);
+        $('#btn-pb-add-item').addEventListener('click', () => pbAddItem());
+        $('#btn-pb-new-cat').addEventListener('click', pbQuickCreateCategory);
+        $('#pb-new-cat').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); pbQuickCreateCategory(); } });
+        $('#pb-income').addEventListener('input', updatePbTotals);
+        $$('input[name="pb-vis"]').forEach(r => r.addEventListener('change', () => { state.pbForm.visibility = r.value; }));
+    }
+
     // ============== Splits sheet ==============
     function openSplitSheet() {
         const f = state.txForm;
@@ -3185,6 +3554,7 @@
                 try { await FinDB.sync.pull(f.id); } catch {}
                 await FinDB.seedDefaultsIfEmpty();
                 try { await autoLinkMyMember(); } catch (e) { console.warn(e); }
+                await runPersonalBudgetRewards();
                 renderAll();
                 await renderFamiliesScreen();
                 toast('Família selecionada: ' + f.name);
@@ -3380,6 +3750,7 @@
                 case 'accounts':     showScreen('accounts'); renderAccounts(); break;
                 case 'cards':        showScreen('cards'); renderCards(); break;
                 case 'family-play':  showScreen('family-play'); renderFamilyPlay(); break;
+                case 'personal-budget': showScreen('personal-budget'); renderPersonalBudget(); break;
                 case 'families':     showScreen('families'); await renderFamiliesScreen(); break;
                 case 'reports':      showScreen('reports'); break;
                 case 'export':
@@ -3400,7 +3771,10 @@
         // back button
         $$('[data-back]').forEach(b => b.addEventListener('click', async () => {
             const cur = state.currentScreen;
-            if (cur === 'member-form') {
+            if (cur === 'pbudget-form') {
+                showScreen('personal-budget');
+                renderPersonalBudget();
+            } else if (cur === 'member-form') {
                 if (state.memberFormReturnTo === 'account-form') {
                     syncAccountMemberSelect();
                     showScreen('account-form');
@@ -3683,6 +4057,7 @@
         if (btnGoal) btnGoal.addEventListener('click', openGoalCreate);
         const btnGoalSave = $('#btn-goal-save');
         if (btnGoalSave) btnGoalSave.addEventListener('click', saveGoalCreate);
+        wirePersonalBudgetEvents();
         const btnGoalContrib = $('#btn-goal-contrib-save');
         if (btnGoalContrib) btnGoalContrib.addEventListener('click', saveGoalContribute);
         $('#btn-transfer-save').addEventListener('click', saveTransfer);

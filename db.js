@@ -331,6 +331,33 @@
             updated_at     INTEGER NOT NULL,
             deleted_at     INTEGER
         );
+        -- Orcamento pessoal: owner_user_id = usuario dono; visibility = 'private' | 'family'.
+        -- O servidor so entrega ao restante da familia o que estiver 'family'.
+        CREATE TABLE IF NOT EXISTS personal_budgets (
+            id             TEXT PRIMARY KEY,
+            family_id      TEXT NOT NULL,
+            owner_user_id  TEXT NOT NULL,
+            member_id      TEXT NOT NULL,
+            monthly_income REAL NOT NULL DEFAULT 0,
+            visibility     TEXT NOT NULL DEFAULT 'private',
+            start_month    TEXT,
+            created_at     INTEGER NOT NULL,
+            updated_at     INTEGER NOT NULL,
+            deleted_at     INTEGER
+        );
+        CREATE TABLE IF NOT EXISTS personal_budget_items (
+            id             TEXT PRIMARY KEY,
+            family_id      TEXT NOT NULL,
+            budget_id      TEXT NOT NULL,
+            owner_user_id  TEXT NOT NULL,
+            category_id    TEXT NOT NULL,
+            percent        REAL NOT NULL DEFAULT 0,
+            visibility     TEXT NOT NULL DEFAULT 'private',
+            updated_at     INTEGER NOT NULL,
+            deleted_at     INTEGER
+        );
+        CREATE INDEX IF NOT EXISTS idx_pbudgets_owner ON personal_budgets(owner_user_id);
+        CREATE INDEX IF NOT EXISTS idx_pbitems_budget ON personal_budget_items(budget_id);
         CREATE INDEX IF NOT EXISTS idx_tx_date     ON transactions(date);
         CREATE INDEX IF NOT EXISTS idx_tx_payer    ON transactions(payer_id);
         CREATE INDEX IF NOT EXISTS idx_tx_category ON transactions(category_id);
@@ -407,6 +434,13 @@
         family_challenges: [
             'id','family_id','code','title','description','target_value','progress_value','status',
             'starts_on','ends_on','reward_code','created_at','updated_at','deleted_at'
+        ],
+        personal_budgets: [
+            'id','family_id','owner_user_id','member_id','monthly_income','visibility','start_month',
+            'created_at','updated_at','deleted_at'
+        ],
+        personal_budget_items: [
+            'id','family_id','budget_id','owner_user_id','category_id','percent','visibility','updated_at','deleted_at'
         ]
     };
 
@@ -546,6 +580,8 @@
     let _sql = null;
     let _db = null;
     let _currentFamilyId = null;
+    let _currentUserId = null; // usuario logado (filtra dados pessoais no sync)
+    const PRIVATE_TABLES = new Set(['personal_budgets', 'personal_budget_items']);
     let _seedDefaults = false; // marcado quando uma familia foi criada local-mente sem dados ainda
 
     function uid() {
@@ -1826,6 +1862,14 @@
             const cols = SYNC_TABLES[t];
             // envia tudo que foi modificado depois do ultimo pull (inclusive itens
             // novos com updated_at = agora). O servidor faz LWW.
+            if (PRIVATE_TABLES.has(t)) {
+                // dados pessoais: so envia o que e do usuario logado (o IndexedDB pode ter
+                // linhas de outro usuario que usou o mesmo aparelho ou que foram compartilhadas).
+                changes[t] = _currentUserId
+                    ? rows(`SELECT ${cols.join(',')} FROM ${t} WHERE updated_at > ? AND owner_user_id = ?`, [since, _currentUserId])
+                    : [];
+                continue;
+            }
             changes[t] = rows(`SELECT ${cols.join(',')} FROM ${t} WHERE updated_at > ?`, [since]);
         }
         const total = countChanges(changes);
@@ -1959,7 +2003,7 @@
         const id = uid();
         run(
             `INSERT INTO member_stats(id,family_id,member_id,xp,level,coins,streak_current,streak_best,week_points,week_key,updated_at)
-             VALUES (?,?,?,0,1,0,0,0,0,?,?,?)`,
+             VALUES (?,?,?,0,1,0,0,0,0,?,?)`,
             [id, fid(), memberId, weekKeyFromDate(isoToday()), ts]
         );
         if (doPersist) await persist();
@@ -2438,6 +2482,284 @@
         };
     }
 
+    // ---- Orcamento pessoal ----
+    // Um orcamento por usuario/familia: renda mensal + % por categoria de despesa.
+    // visibility 'private' => so o dono ve (o servidor nem entrega aos outros);
+    // visibility 'family'  => toda a familia ve (somente leitura para os demais).
+    // Premio: PB_REWARD_COINS moedas no dia 1 do mes seguinte se TODAS as categorias
+    // ficaram dentro do limite (e houve ao menos 1 despesa do membro no mes).
+    const PB_REWARD_COINS = 30;
+    const PB_MAX_CATCHUP_MONTHS = 12;
+
+    function setCurrentUser(userId) { _currentUserId = userId || null; }
+
+    function _pad2(n) { return String(n).padStart(2, '0'); }
+    function pbMonthKey(date) {
+        const d = date || new Date();
+        return `${d.getFullYear()}-${_pad2(d.getMonth() + 1)}`;
+    }
+    function pbShiftMonth(key, delta) {
+        const [y, m] = String(key).split('-').map(Number);
+        return pbMonthKey(new Date(y, (m - 1) + delta, 1));
+    }
+    function pbMonthBounds(key) {
+        const [y, m] = String(key).split('-').map(Number);
+        const last = new Date(y, m, 0).getDate();
+        return { from: `${key}-01`, to: `${key}-${_pad2(last)}` };
+    }
+    function _round2(n) { return Math.round((Number(n) || 0) * 100) / 100; }
+
+    /** Itens do orcamento (ignora categorias apagadas e duplicatas de edicoes concorrentes). */
+    function _pbItems(budget) {
+        const raw = rows(
+            `SELECT i.*, c.name AS category_name, c.icon AS category_icon, c.color AS category_color
+               FROM personal_budget_items i
+         INNER JOIN categories c ON c.id = i.category_id AND c.deleted_at IS NULL
+              WHERE i.deleted_at IS NULL AND i.budget_id = ? AND i.owner_user_id = ?
+              ORDER BY i.percent DESC, c.name ASC`,
+            [budget.id, budget.owner_user_id]
+        );
+        const seen = new Set();
+        const out = [];
+        for (const it of raw.sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0))) {
+            if (seen.has(it.category_id)) continue;
+            seen.add(it.category_id);
+            out.push(it);
+        }
+        return out.sort((a, b) => (b.percent - a.percent) || String(a.category_name).localeCompare(String(b.category_name)));
+    }
+
+    function pbGet(userId) {
+        if (!userId) return null;
+        const b = one(
+            `SELECT * FROM personal_budgets WHERE deleted_at IS NULL AND owner_user_id=? ORDER BY updated_at DESC LIMIT 1`,
+            [userId]
+        );
+        if (!b) return null;
+        b.items = _pbItems(b);
+        return b;
+    }
+
+    /** Orcamentos de OUTROS membros que foram compartilhados com a familia (somente leitura). */
+    function pbListShared(userId) {
+        const list = rows(
+            `SELECT * FROM personal_budgets
+              WHERE deleted_at IS NULL AND visibility='family' AND owner_user_id <> ?
+              ORDER BY updated_at DESC`,
+            [userId || '']
+        );
+        const seenOwner = new Set();
+        const out = [];
+        for (const b of list) {
+            if (seenOwner.has(b.owner_user_id)) continue;
+            seenOwner.add(b.owner_user_id);
+            b.items = _pbItems(b);
+            const m = one(`SELECT * FROM members WHERE id=?`, [b.member_id]);
+            b.member = m || null;
+            out.push(b);
+        }
+        return out;
+    }
+
+    async function pbSave({ userId, memberId, income, visibility, items }) {
+        if (!userId) throw new Error('Voce precisa estar logado.');
+        if (!memberId) throw new Error('Vincule seu perfil de membro antes de criar o orcamento.');
+        const inc = _round2(income);
+        if (!(inc > 0)) throw new Error('Informe quanto voce ganha por mes.');
+        const vis = visibility === 'family' ? 'family' : 'private';
+        const list = (items || []).map(i => ({ categoryId: i.categoryId, percent: _round2(i.percent) }));
+        if (!list.length) throw new Error('Adicione pelo menos uma categoria.');
+        const seen = new Set();
+        let sum = 0;
+        for (const it of list) {
+            if (!it.categoryId) throw new Error('Escolha a categoria de cada linha.');
+            if (!(it.percent > 0)) throw new Error('Cada categoria precisa de um percentual maior que zero.');
+            if (seen.has(it.categoryId)) throw new Error('Ha categorias repetidas no orcamento.');
+            seen.add(it.categoryId);
+            const cat = one(`SELECT id, type FROM categories WHERE id=? AND deleted_at IS NULL`, [it.categoryId]);
+            if (!cat || cat.type !== 'expense') throw new Error('Use apenas categorias de despesa.');
+            sum += it.percent;
+        }
+        if (sum > 100.001) throw new Error(`A soma dos percentuais (${_round2(sum)}%) passa de 100%.`);
+
+        const ts = nowMs();
+        let b = one(
+            `SELECT * FROM personal_budgets WHERE deleted_at IS NULL AND owner_user_id=? ORDER BY updated_at DESC LIMIT 1`,
+            [userId]
+        );
+        if (b) {
+            run(
+                `UPDATE personal_budgets SET member_id=?, monthly_income=?, visibility=?, updated_at=? WHERE id=?`,
+                [memberId, inc, vis, ts, b.id]
+            );
+        } else {
+            const id = uid();
+            run(
+                `INSERT INTO personal_budgets(id,family_id,owner_user_id,member_id,monthly_income,visibility,start_month,created_at,updated_at)
+                 VALUES (?,?,?,?,?,?,?,?,?)`,
+                [id, fid(), userId, memberId, inc, vis, pbMonthKey(), ts, ts]
+            );
+            b = one(`SELECT * FROM personal_budgets WHERE id=?`, [id]);
+        }
+
+        // itens: atualiza os existentes, cria os novos, apaga (soft) os removidos
+        const current = rows(
+            `SELECT * FROM personal_budget_items WHERE deleted_at IS NULL AND budget_id=? AND owner_user_id=?`,
+            [b.id, userId]
+        );
+        const keep = new Set();
+        for (const it of list) {
+            const same = current.filter(c => c.category_id === it.categoryId)
+                .sort((a, c) => (c.updated_at || 0) - (a.updated_at || 0));
+            if (same.length) {
+                keep.add(same[0].id);
+                run(
+                    `UPDATE personal_budget_items SET percent=?, visibility=?, updated_at=? WHERE id=?`,
+                    [it.percent, vis, ts, same[0].id]
+                );
+            } else {
+                const iid = uid();
+                keep.add(iid);
+                run(
+                    `INSERT INTO personal_budget_items(id,family_id,budget_id,owner_user_id,category_id,percent,visibility,updated_at)
+                     VALUES (?,?,?,?,?,?,?,?)`,
+                    [iid, fid(), b.id, userId, it.categoryId, it.percent, vis, ts]
+                );
+            }
+        }
+        for (const c of current) {
+            if (keep.has(c.id)) continue;
+            run(`UPDATE personal_budget_items SET deleted_at=?, visibility=?, updated_at=? WHERE id=?`, [ts, vis, ts, c.id]);
+        }
+        await persist();
+        return pbGet(userId);
+    }
+
+    async function pbDelete(userId) {
+        const b = one(
+            `SELECT * FROM personal_budgets WHERE deleted_at IS NULL AND owner_user_id=? ORDER BY updated_at DESC LIMIT 1`,
+            [userId]
+        );
+        if (!b) return false;
+        const ts = nowMs();
+        // volta para 'private' ao apagar: quem ja recebeu a copia compartilhada a perde no proximo sync
+        run(`UPDATE personal_budget_items SET deleted_at=?, visibility='private', updated_at=? WHERE budget_id=? AND owner_user_id=? AND deleted_at IS NULL`,
+            [ts, ts, b.id, userId]);
+        run(`UPDATE personal_budgets SET deleted_at=?, visibility='private', updated_at=? WHERE id=?`, [ts, ts, b.id]);
+        await persist();
+        return true;
+    }
+
+    /** Situacao de um orcamento em um mes (YYYY-MM): gasto x limite por categoria. */
+    function pbEvaluate(budget, month) {
+        const m = month || pbMonthKey();
+        const { from, to } = pbMonthBounds(m);
+        const memberId = budget.member_id;
+        const spentBy = {};
+        for (const r of txAggregateByCategory({ type: 'expense', from, to, memberId })) {
+            spentBy[r.category_id] = Number(r.total) || 0;
+        }
+        const income = Number(budget.monthly_income) || 0;
+        const lines = (budget.items || []).map(it => {
+            const percent = Number(it.percent) || 0;
+            const limit = _round2(income * percent / 100);
+            const spent = _round2(spentBy[it.category_id] || 0);
+            const pct = limit > 0 ? Math.round((spent / limit) * 100) : (spent > 0 ? 999 : 0);
+            const over = spent > limit + 0.004;
+            return {
+                category_id: it.category_id,
+                name: it.category_name,
+                icon: it.category_icon,
+                color: it.category_color,
+                percent, limit, spent, pct,
+                remaining: _round2(limit - spent),
+                status: over ? 'over' : (pct >= 80 ? 'warn' : 'ok')
+            };
+        });
+        const totalPercent = _round2(lines.reduce((s, l) => s + l.percent, 0));
+        return {
+            month: m, from, to, income, lines,
+            totalPercent,
+            freePercent: _round2(100 - totalPercent),
+            plannedTotal: _round2(lines.reduce((s, l) => s + l.limit, 0)),
+            spentTotal: _round2(lines.reduce((s, l) => s + l.spent, 0)),
+            hasSpending: txTotal({ type: 'expense', from, to, memberId }) > 0,
+            withinBudget: lines.length > 0 && lines.every(l => l.status !== 'over')
+        };
+    }
+
+    /** Historico de meses encerrados (mais recente primeiro): premiado, nao premiado ou ainda nao apurado. */
+    function pbHistory(budget) {
+        if (!budget) return [];
+        const cur = pbMonthKey();
+        let m = budget.start_month || cur;
+        const earliest = pbShiftMonth(cur, -PB_MAX_CATCHUP_MONTHS);
+        if (m < earliest) m = earliest;
+        const out = [];
+        for (; m < cur; m = pbShiftMonth(m, 1)) {
+            const ev = one(
+                `SELECT coins FROM xp_events WHERE deleted_at IS NULL AND member_id=? AND source='personal_budget' AND ref_id=?`,
+                [budget.member_id, `${budget.id}:${m}`]
+            );
+            out.push({
+                month: m,
+                settled: !!ev,
+                rewarded: !!(ev && Number(ev.coins) > 0),
+                coins: ev ? Number(ev.coins) || 0 : 0
+            });
+        }
+        return out.reverse();
+    }
+
+    /**
+     * Apura os meses ja encerrados do orcamento do usuario e paga o premio.
+     * Cada mes e apurado UMA vez (registro em xp_events com id deterministico, entao
+     * dois aparelhos nao pagam duas vezes e editar o orcamento depois nao "reabre" o mes).
+     * Retorna a lista de premios concedidos agora: [{ month, coins }].
+     */
+    async function pbProcessRewards(userId) {
+        const b = pbGet(userId);
+        if (!b || !b.member_id || !((Number(b.monthly_income) || 0) > 0) || !b.items.length) return [];
+        const cur = pbMonthKey();
+        let m = b.start_month || cur;
+        const earliest = pbShiftMonth(cur, -PB_MAX_CATCHUP_MONTHS);
+        if (m < earliest) m = earliest;
+
+        const awards = [];
+        let changed = false;
+        for (; m < cur; m = pbShiftMonth(m, 1)) {
+            const ref = `${b.id}:${m}`;
+            const evId = `pb_${b.id}_${m}`;
+            const done = one(
+                `SELECT id FROM xp_events WHERE id=? OR (member_id=? AND source='personal_budget' AND ref_id=?)`,
+                [evId, b.member_id, ref]
+            );
+            if (done) continue;
+
+            const ev = pbEvaluate(b, m);
+            const win = ev.withinBudget && ev.hasSpending;
+            const ts = nowMs();
+            const coins = win ? PB_REWARD_COINS : 0;
+            if (win) {
+                const st = await ensureMemberStats(b.member_id, false);
+                run(
+                    `UPDATE member_stats SET coins=?, updated_at=? WHERE id=?`,
+                    [(Number(st.coins) || 0) + coins, ts, st.id]
+                );
+                awards.push({ month: m, coins });
+            }
+            // Registro de apuracao (coins=0 quando nao cumpriu). Data = dia 1 do mes seguinte.
+            run(
+                `INSERT INTO xp_events(id,family_id,member_id,source,ref_id,points,coins,date,created_at,updated_at)
+                 VALUES (?,?,?,?,?,0,?,?,?,?)`,
+                [evId, fid(), b.member_id, 'personal_budget', ref, coins, `${pbShiftMonth(m, 1)}-01`, ts, ts]
+            );
+            changed = true;
+        }
+        if (changed) await persist();
+        return awards;
+    }
+
     // ---- Public ----
     global.FinDB = {
         init,
@@ -2476,6 +2798,14 @@
             goalsList, goalCreate, goalContribute,
             missionsList, missionCreate, missionMarkDone, missionApprove, missionReject,
             challengesList, familySettingsGet, titleForLevel, levelFromXp
+        },
+        // orcamento pessoal (privado por usuario, ou compartilhado com a familia)
+        setCurrentUser,
+        personalBudget: {
+            REWARD_COINS: PB_REWARD_COINS,
+            monthKey: pbMonthKey, shiftMonth: pbShiftMonth,
+            get: pbGet, listShared: pbListShared, save: pbSave, remove: pbDelete,
+            evaluate: pbEvaluate, history: pbHistory, processRewards: pbProcessRewards
         },
         // util
         persist,
