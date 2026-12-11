@@ -3709,10 +3709,6 @@
             closeDrawer();
             switch (nav) {
                 case 'home':         showScreen('home'); break;
-                case 'transactions':
-                    state.txFilter = { type: 'all', memberId: '', from: '', to: '', categoryId: '', categoryName: '' };
-                    $('#tx-list-title').textContent = 'Transações';
-                    showScreen('transactions'); renderTransactions(); break;
                 case 'accounts':     showScreen('accounts'); renderAccounts(); break;
                 case 'cards':        showScreen('cards'); renderCards(); break;
                 case 'family-play':  showScreen('family-play'); renderFamilyPlay(); break;
