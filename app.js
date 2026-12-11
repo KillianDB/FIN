@@ -2833,7 +2833,7 @@
         if (id) {
             const m = FinDB.members.list().find(x => x.id === id);
             if (!m) return;
-            mem.id = m.id; mem.name = m.name; mem.icon = m.icon || 'user'; mem.color = m.color || '#78d68c';
+            mem.id = m.id; mem.name = m.name; mem.icon = 'user'; mem.color = m.color || '#78d68c';
             mem.avatar = isAvatarDataUrl(m.avatar) ? m.avatar : null;
             mem.kind = m.kind || 'adult';
             mem.allowanceAmount = m.allowance_amount;
@@ -2853,7 +2853,6 @@
         syncKindChips();
         const refresh = () => {
             syncMemberAvatarPreview();
-            renderIconGrid('#member-icon-grid', mem.icon, (k) => { mem.icon = k; refresh(); }, mem.color);
             renderColorRow('#member-color-row', mem.color, (c) => { mem.color = c; refresh(); });
         };
         refresh();
@@ -2903,7 +2902,7 @@
         const allowAmt = $('#member-allowance-amount').value;
         const allowDay = $('#member-allowance-day').value;
         const payload = {
-            name: mem.name, icon: mem.icon, color: mem.color,
+            name: mem.name, icon: 'user', color: mem.color,
             avatar: isAvatarDataUrl(mem.avatar) ? mem.avatar : null,
             kind: mem.kind,
             allowanceAmount: allowAmt === '' ? null : Number(allowAmt),
