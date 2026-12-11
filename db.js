@@ -2049,59 +2049,96 @@
         return { xp, level, coins: coinsBal, weekPoints, points: pts, coinsGained: cns, title: titleForLevel(level) };
     }
 
-    function computeStreakForMember(memberId) {
-        const dates = rows(
-            `SELECT DISTINCT date AS d FROM transactions
-              WHERE deleted_at IS NULL AND payer_id=?
-              ORDER BY date DESC LIMIT 60`,
-            [memberId]
-        ).map(r => r.d);
-        if (!dates.length) return { current: 0, best: 0 };
-        const set = new Set(dates);
+    // ---- Check-ins (dia em que o membro REGISTROU algo) ----
+    // A fonte da verdade e a tabela de lancamentos (dia local de created_at), nao a data
+    // do lancamento: lancar algo retroativo ou parcelas futuras nao falseia o streak, e
+    // o placar nao depende de estatisticas gravadas (que podiam ficar defasadas no sync).
+    function _localIso(ms) {
+        const d = new Date(Number(ms));
+        return `${d.getFullYear()}-${_pad2(d.getMonth() + 1)}-${_pad2(d.getDate())}`;
+    }
+    function checkinDays(memberId) {
+        const list = memberId
+            ? rows(`SELECT DISTINCT created_at AS t FROM transactions WHERE deleted_at IS NULL AND payer_id=?`, [memberId])
+            : rows(`SELECT DISTINCT created_at AS t FROM transactions WHERE deleted_at IS NULL`);
+        const set = new Set();
+        for (const r of list) { if (r.t != null) set.add(_localIso(r.t)); }
+        return set;
+    }
+    function _streakFromSet(set) {
+        if (!set.size) return { current: 0, best: 0 };
         let current = 0;
-        let cursor = new Date(isoToday() + 'T12:00:00');
-        // se nao registrou hoje, comeca de ontem (streak ainda vivo)
-        const todayIso = isoToday();
-        if (!set.has(todayIso)) cursor.setDate(cursor.getDate() - 1);
-        while (true) {
-            const m = String(cursor.getMonth() + 1).padStart(2, '0');
-            const dd = String(cursor.getDate()).padStart(2, '0');
-            const iso = `${cursor.getFullYear()}-${m}-${dd}`;
-            if (!set.has(iso)) break;
+        const cursor = new Date(isoToday() + 'T12:00:00');
+        // se nao registrou hoje, o streak ainda esta vivo ate o fim do dia (conta a partir de ontem)
+        if (!set.has(isoToday())) cursor.setDate(cursor.getDate() - 1);
+        while (set.has(`${cursor.getFullYear()}-${_pad2(cursor.getMonth() + 1)}-${_pad2(cursor.getDate())}`)) {
             current++;
             cursor.setDate(cursor.getDate() - 1);
         }
-        // best aproximado: maior run nas datas
-        const sorted = dates.slice().sort();
+        const sorted = Array.from(set).sort();
         let best = 1, run = 1;
         for (let i = 1; i < sorted.length; i++) {
-            const prev = new Date(sorted[i - 1] + 'T12:00:00');
-            const cur = new Date(sorted[i] + 'T12:00:00');
-            const diff = Math.round((cur - prev) / 86400000);
-            if (diff === 1) { run++; best = Math.max(best, run); }
-            else run = 1;
+            const diff = Math.round((new Date(sorted[i] + 'T12:00:00') - new Date(sorted[i - 1] + 'T12:00:00')) / 86400000);
+            if (diff === 1) { run++; best = Math.max(best, run); } else run = 1;
         }
         return { current, best: Math.max(best, current) };
     }
+    function computeStreakForMember(memberId) {
+        return _streakFromSet(checkinDays(memberId));
+    }
+    function _monthCount(set, monthKey) {
+        let n = 0;
+        for (const d of set) if (d.slice(0, 7) === monthKey) n++;
+        return n;
+    }
 
     function familyStreak() {
-        const dates = rows(
-            `SELECT DISTINCT date AS d FROM transactions WHERE deleted_at IS NULL ORDER BY date DESC LIMIT 90`
-        ).map(r => r.d);
-        if (!dates.length) return 0;
-        const set = new Set(dates);
-        let current = 0;
-        const cursor = new Date(isoToday() + 'T12:00:00');
-        if (!set.has(isoToday())) cursor.setDate(cursor.getDate() - 1);
-        while (true) {
-            const m = String(cursor.getMonth() + 1).padStart(2, '0');
-            const dd = String(cursor.getDate()).padStart(2, '0');
-            const iso = `${cursor.getFullYear()}-${m}-${dd}`;
-            if (!set.has(iso)) break;
-            current++;
-            cursor.setDate(cursor.getDate() - 1);
+        return _streakFromSet(checkinDays(null)).current;
+    }
+
+    // Top 1 do mes anterior ganha moedas (os pontos "resetam" porque o placar so conta o mes atual).
+    const MONTH_TOP_COINS = 10;
+    const MONTH_TOP_MAX_CATCHUP = 12;
+    /** Retorna os premios concedidos agora: [{ month, memberId, coins }]. Idempotente. */
+    async function processMonthlyTop() {
+        if (!_db || !_currentFamilyId) return [];
+        const members = membersList();
+        if (!members.length) return [];
+        const sets = new Map(members.map(m => [m.id, checkinDays(m.id)]));
+        const cur = pbMonthKey();
+        let first = cur;
+        for (const set of sets.values()) for (const d of set) { if (d.slice(0, 7) < first) first = d.slice(0, 7); }
+        const earliest = pbShiftMonth(cur, -MONTH_TOP_MAX_CATCHUP);
+        let m = first < earliest ? earliest : first;
+        const awards = [];
+        let changed = false;
+        for (; m < cur; m = pbShiftMonth(m, 1)) {
+            const counts = members.map(mb => ({ id: mb.id, n: _monthCount(sets.get(mb.id), m) }));
+            const top = Math.max(0, ...counts.map(c => c.n));
+            if (top <= 0) continue;
+            for (const c of counts) {
+                if (c.n !== top) continue; // empate: todos os primeiros colocados ganham
+                const evId = `month_top_${c.id}_${m}`;
+                const done = one(
+                    `SELECT id FROM xp_events WHERE id=? OR (member_id=? AND source='month_top' AND ref_id=?)`,
+                    [evId, c.id, m]
+                );
+                if (done) continue;
+                const ts = nowMs();
+                const st = await ensureMemberStats(c.id, false);
+                run(`UPDATE member_stats SET coins=?, updated_at=? WHERE id=?`,
+                    [(Number(st.coins) || 0) + MONTH_TOP_COINS, ts, st.id]);
+                run(
+                    `INSERT INTO xp_events(id,family_id,member_id,source,ref_id,points,coins,date,created_at,updated_at)
+                     VALUES (?,?,?,?,?,0,?,?,?,?)`,
+                    [evId, fid(), c.id, 'month_top', m, MONTH_TOP_COINS, `${pbShiftMonth(m, 1)}-01`, ts, ts]
+                );
+                awards.push({ month: m, memberId: c.id, coins: MONTH_TOP_COINS });
+                changed = true;
+            }
         }
-        return current;
+        if (changed) await persist();
+        return awards;
     }
 
     async function refreshMemberStreak(memberId) {
@@ -2266,19 +2303,24 @@
         };
     }
 
+    // Placar do mes: 1 ponto por dia em que o membro registrou algo; zera todo dia 1.
     function weekBoard() {
-        const wk = weekKeyFromDate(isoToday());
+        const mk = pbMonthKey();
         const members = membersList();
         return members.map(m => {
-            const st = getMemberStats(m.id) || { xp: 0, level: 1, coins: 0, week_points: 0, week_key: null, streak_current: 0 };
-            const points = st.week_key === wk ? (Number(st.week_points) || 0) : 0;
+            const base = getMemberStats(m.id) || { xp: 0, level: 1, coins: 0 };
+            const set = checkinDays(m.id);
+            const streak = _streakFromSet(set);
+            const points = _monthCount(set, mk);
             return {
                 member: m,
-                stats: st,
+                stats: { ...base, streak_current: streak.current, streak_best: Math.max(Number(base.streak_best) || 0, streak.best) },
+                points,
                 weekPoints: points,
-                title: titleForLevel(Number(st.level) || 1)
+                streak: streak.current,
+                title: titleForLevel(Number(base.level) || 1)
             };
-        }).sort((a, b) => b.weekPoints - a.weekPoints);
+        }).sort((a, b) => b.points - a.points || b.streak - a.streak);
     }
 
     function rewardsList() {
@@ -2792,7 +2834,7 @@
         transfers:  { list: transfersList, create: transferCreate, remove: transferDelete },
         game: {
             seed: seedGamificationIfEmpty,
-            homeHud, weekBoard, budgetProgress, familyStreak, onboardingStatus,
+            homeHud, weekBoard, processMonthlyTop, MONTH_TOP_COINS, budgetProgress, familyStreak, onboardingStatus,
             getStats: getMemberStats, awardXp, buyReward, equipReward,
             rewardsList, inventoryList, loadoutList,
             goalsList, goalCreate, goalContribute,

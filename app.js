@@ -1989,7 +1989,7 @@
                     <div class="sub">${row.title} · Nv.${row.stats.level || 1} · streak ${row.stats.streak_current || 0}</div>
                 </div>
                 <div class="pct"></div>
-                <div class="amt">${row.weekPoints} pts</div>`;
+                <div class="amt">${row.points} pts</div>`;
             boardList.appendChild(el);
         });
         if (!(hud.board || []).length) {
@@ -2252,6 +2252,20 @@
 
     /** Apura meses encerrados e paga o premio. Nunca lanca erro (roda em login/sync). */
     async function runPersonalBudgetRewards() {
+        // Premio do top 1 do placar mensal (dia 1) tambem e apurado aqui.
+        try {
+            const top = await FinDB.game.processMonthlyTop();
+            if (top.length) {
+                const members = FinDB.members.list();
+                const names = top.map(t => {
+                    const m = members.find(x => x.id === t.memberId);
+                    return `${m ? m.name : 'Membro'} (${pbMonthName(t.month)})`;
+                }).join(', ');
+                const coins = top.reduce((s, t) => s + t.coins, 0);
+                toast(`🏆 Top 1 do mês: ${names} · +${coins} moedas`);
+                if (state.currentScreen === 'family-play') renderFamilyPlay();
+            }
+        } catch (e) { console.warn('placar mensal: apuracao falhou', e); }
         try {
             const uid = pbUserId();
             if (!uid) return;

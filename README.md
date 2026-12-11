@@ -9,7 +9,7 @@ PWA de gestão financeira familiar com:
 - **Sync com Turso** (libSQL distribuído) para que todos os membros da família vejam os mesmos dados em qualquer dispositivo.
 - Conflict resolution: **last-write-wins** por `updated_at`, com soft-delete.
 - Funcionalidades clássicas: despesas, renda, categorias, transferências, divisão de despesas (igual ou %), filtros por membro/data/etiqueta.
-- **Gamificação familiar:** perfil do membro (`adult` / `teen` / `child` — membros já existentes fazem backfill para `adult`), streak, XP/FinCoins, placar semanal, recompensas cosméticas, metas, missões e desafio coop.
+- **Gamificação familiar:** perfil do membro (`adult` / `teen` / `child` — membros já existentes fazem backfill para `adult`), streak, XP/FinCoins, placar mensal (1 ponto por dia com registro; zera no dia 1 e o top 1 do mês anterior ganha 10 moedas), recompensas cosméticas, metas, missões e desafio coop.
 
 - **Orçamento Pessoal** (menu lateral): cada membro informa quanto ganha por mês e define o percentual para categorias de despesa (ex.: 50% casa, 30% alimentação, 10% diversão em família, 10% investimentos). É **particular** (só o usuário que criou vê; fica vinculado a ele no banco e o servidor nem entrega aos outros) ou **compartilhado com a família** (os outros veem, só o dono edita). Fechou o mês com **todas** as categorias dentro do limite (e com ao menos uma despesa lançada) → **+30 moedas** no dia 1º do mês seguinte.
 
