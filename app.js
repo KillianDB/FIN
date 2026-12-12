@@ -1709,6 +1709,86 @@
         renderDonut(cats, total);
         renderCategoryListHome(cats, total);
         renderFamilyHud();
+        renderSettlementsBanner('settlements-home', { showOk: false });
+    }
+
+    /**
+     * Aviso de acerto: quem precisa transferir quanto para quem (splits − transferencias).
+     * hostId: elemento container. opts.showOk = mostra "tudo acertado" quando vazio (tela transferencias).
+     */
+    function renderSettlementsBanner(hostId, opts) {
+        const host = typeof hostId === 'string' ? $('#' + hostId) : hostId;
+        if (!host) return;
+        const showOk = !!(opts && opts.showOk);
+        let items = [];
+        try { items = FinDB.settlements.list(); } catch (e) { console.warn(e); items = []; }
+        if (!items.length) {
+            if (showOk && FinDB.members.list().length > 1) {
+                host.hidden = false;
+                host.className = 'settlements-empty-ok';
+                host.innerHTML = 'Ninguém deve nada no momento. Splits e transferências entre membros estão quitados.';
+            } else {
+                host.hidden = true;
+                host.className = 'settlements-banner';
+                host.innerHTML = '';
+            }
+            return;
+        }
+        host.hidden = false;
+        host.className = 'settlements-banner';
+        const me = getMyMember();
+        const rowsHtml = items.map((s, idx) => {
+            const iOwe = me && s.fromMemberId === me.id;
+            const theyOweMe = me && s.toMemberId === me.id;
+            const title = iOwe
+                ? `Você deve transferir para ${escapeHTML(s.toName)}`
+                : theyOweMe
+                    ? `${escapeHTML(s.fromName)} deve transferir para você`
+                    : `${escapeHTML(s.fromName)} → ${escapeHTML(s.toName)}`;
+            const hint = iOwe
+                ? 'Toque para registrar a transferência'
+                : theyOweMe
+                    ? 'Aguardando acerto do split'
+                    : 'Toque para registrar a transferência';
+            const amt = state.hideBalance ? '••••' : fmtBRL(s.amount);
+            return `<button type="button" class="settlements-row" data-settle-idx="${idx}">
+                <div class="copy">
+                    <div class="name">${title}</div>
+                    <div class="hint">${hint}</div>
+                </div>
+                <div class="amt">${amt}</div>
+            </button>`;
+        }).join('');
+        host.innerHTML = `<div class="settlements-banner-title">Acertos pendentes</div>${rowsHtml}`;
+        host.querySelectorAll('[data-settle-idx]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const s = items[Number(btn.dataset.settleIdx)];
+                if (!s) return;
+                openSettlementTransfer(s);
+            });
+        });
+    }
+
+    function pickMemberSettleAccount(memberId) {
+        const accs = FinDB.accounts.forMember(memberId) || [];
+        return accs.find(a => !accountIsAsset(a)) || accs[0] || null;
+    }
+
+    /** Abre o sheet de transferencia ja preenchido para quitar um acerto. */
+    function openSettlementTransfer(s) {
+        if (!s) return;
+        const fromAcc = pickMemberSettleAccount(s.fromMemberId);
+        const toAcc = pickMemberSettleAccount(s.toMemberId);
+        if (!fromAcc || !toAcc || fromAcc.id === toAcc.id) {
+            toast('Cadastre contas dos dois membros para registrar o acerto.');
+            openTransferSheet(null);
+            return;
+        }
+        openTransferSheet(null, {
+            fromAccountId: fromAcc.id,
+            toAccountId: toAcc.id,
+            amount: s.amount
+        });
     }
 
     function mascotEmoji(stage) {
@@ -3938,6 +4018,7 @@
 
     // ============== Transferências ==============
     function renderTransfers() {
+        renderSettlementsBanner('settlements-transfers', { showOk: true });
         const list = $('#transfers-list');
         list.innerHTML = '';
         const trs = FinDB.transfers.list();
@@ -3970,9 +4051,18 @@
         }
     }
 
-    function openTransferSheet(id) {
+    function openTransferSheet(id, prefs) {
         const editId = (typeof id === 'string' && id) ? id : null;
-        const accounts = FinDB.accounts.list();
+        const p = prefs || {};
+        let accounts = FinDB.accounts.list();
+        // Em acerto, inclui contas dos dois lados mesmo se o viewer estiver restrito.
+        const ensureAcc = (accId) => {
+            if (!accId || accounts.some(a => a.id === accId)) return;
+            const extra = FinDB.accounts.get(accId);
+            if (extra) accounts = accounts.concat([extra]);
+        };
+        ensureAcc(p.fromAccountId);
+        ensureAcc(p.toAccountId);
         if (accounts.length < 2) {
             toast('Cadastre pelo menos 2 contas ou ativos para transferir.');
             return;
@@ -4009,11 +4099,15 @@
             $('#btn-transfer-save').textContent = 'SALVAR';
             $('#btn-transfer-delete').hidden = false;
         } else {
-            const defaultTo = assets[0] || accounts[1];
-            if (defaultTo) toSel.value = defaultTo.id;
-            $('#transfer-amount').value = '';
+            if (p.fromAccountId && accounts.some(a => a.id === p.fromAccountId)) fromSel.value = p.fromAccountId;
+            if (p.toAccountId && accounts.some(a => a.id === p.toAccountId)) toSel.value = p.toAccountId;
+            else if (!p.toAccountId) {
+                const defaultTo = assets[0] || accounts.find(a => a.id !== fromSel.value) || accounts[1];
+                if (defaultTo) toSel.value = defaultTo.id;
+            }
+            $('#transfer-amount').value = p.amount != null ? String(p.amount) : '';
             $('#transfer-date').value = isoDate(new Date());
-            $('#transfer-sheet-title').textContent = 'Nova transferência';
+            $('#transfer-sheet-title').textContent = p.amount != null ? 'Acerto de divisão' : 'Nova transferência';
             $('#btn-transfer-save').textContent = 'TRANSFERIR';
             $('#btn-transfer-delete').hidden = true;
         }

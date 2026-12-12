@@ -1451,6 +1451,93 @@
     }
 
     /**
+     * Acertos entre membros: quem deve transferir quanto para quem.
+     *
+     * Regras:
+     * - Despesa dividida: cada participante (≠ pagador) deve `share` ao pagador.
+     * - Transferencia entre membros distintos abate a divida (from → to reduz o que from deve a to).
+     * - Dividas cruzadas (A deve a B e B deve a A) sao liquidadas no par.
+     * - Transferencia conta↔conta do MESMO membro nao entra (so move caixa interno).
+     */
+    function settlementsList() {
+        const members = membersList();
+        if (members.length < 2) return [];
+
+        const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+        // net[debtor][creditor] = quanto debtor deve a creditor
+        const net = Object.create(null);
+        const addDebt = (debtor, creditor, amount) => {
+            if (!debtor || !creditor || debtor === creditor) return;
+            const amt = Number(amount);
+            if (!Number.isFinite(amt) || amt === 0) return;
+            if (!net[debtor]) net[debtor] = Object.create(null);
+            net[debtor][creditor] = (net[debtor][creditor] || 0) + amt;
+        };
+
+        const splitRows = rows(
+            `SELECT s.member_id AS member_id, s.share AS share, t.payer_id AS payer_id
+               FROM transaction_splits s
+               JOIN transactions t ON t.id = s.transaction_id AND t.deleted_at IS NULL
+              WHERE s.deleted_at IS NULL
+                AND t.type = 'expense'
+                AND (t.transfer_id IS NULL OR t.transfer_id = '')`
+        );
+        for (const r of splitRows) {
+            addDebt(r.member_id, r.payer_id, r.share);
+        }
+
+        const trRows = rows(
+            `SELECT from_member_id, to_member_id, amount
+               FROM transfers
+              WHERE deleted_at IS NULL
+                AND from_member_id IS NOT NULL
+                AND to_member_id IS NOT NULL
+                AND from_member_id != to_member_id`
+        );
+        for (const t of trRows) {
+            // from pagou to → reduz o que from deve a to
+            addDebt(t.from_member_id, t.to_member_id, -Number(t.amount));
+        }
+
+        const byId = Object.create(null);
+        for (const m of members) byId[m.id] = m;
+        const ids = members.map(m => m.id);
+        const out = [];
+        for (let i = 0; i < ids.length; i++) {
+            for (let j = i + 1; j < ids.length; j++) {
+                const a = ids[i];
+                const b = ids[j];
+                const aOwesB = (net[a] && net[a][b]) || 0;
+                const bOwesA = (net[b] && net[b][a]) || 0;
+                const diff = round2(aOwesB - bOwesA);
+                if (Math.abs(diff) < 0.005) continue;
+                if (diff > 0) {
+                    out.push({
+                        fromMemberId: a,
+                        toMemberId: b,
+                        amount: diff,
+                        fromName: byId[a].name,
+                        toName: byId[b].name
+                    });
+                } else {
+                    out.push({
+                        fromMemberId: b,
+                        toMemberId: a,
+                        amount: round2(-diff),
+                        fromName: byId[b].name,
+                        toName: byId[a].name
+                    });
+                }
+            }
+        }
+        out.sort((x, y) => y.amount - x.amount);
+        if (_viewerMemberId) {
+            return out.filter(s => s.fromMemberId === _viewerMemberId || s.toMemberId === _viewerMemberId);
+        }
+        return out;
+    }
+
+    /**
      * Resolve fonte do lancamento: conta bancaria XOR cartao de credito.
      * Retorna { accountId, creditCardId, payerId }.
      */
@@ -3307,6 +3394,7 @@
                       createInstallments: txCreateInstallments, previewInstallments,
                       firstDueDate, installmentDueDates,
                       aggregateByCategory: txAggregateByCategory, total: txTotal, balance: memberBalance },
+        settlements: { list: settlementsList },
         tags:       { list: tagsList },
         transfers:  {
             list: transfersList, get: transferGet, create: transferCreate, update: transferUpdate, remove: transferDelete,
