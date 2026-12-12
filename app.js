@@ -744,7 +744,9 @@
         // tx list filters
         txFilter: { type: 'all', memberId: '', from: '', to: '' },
         // calendário do formulário de tx (mês visível)
-        calView: new Date()
+        calView: new Date(),
+        // transferência em edição (sheet)
+        transferEditId: null
     };
 
     // estado global de auth
@@ -3603,15 +3605,12 @@
                     <div class="meta">${parseISO(t.date).toLocaleDateString('pt-BR')}${t.comment ? ' · ' + escapeHTML(t.comment) : ''}</div>
                 </div>
                 <div class="amt">${fmtBRL(t.amount)}</div>`;
-            row.addEventListener('click', async () => {
-                const ok = await confirmAction('Apagar transferência?', '');
-                if (ok) { await FinDB.transfers.remove(t.id); renderTransfers(); renderAccounts(); }
-            });
+            row.addEventListener('click', () => openTransferSheet(t.id));
             list.appendChild(row);
         }
     }
 
-    function openTransferSheet() {
+    function openTransferSheet(id) {
         const accounts = FinDB.accounts.list();
         if (accounts.length < 2) { toast('Cadastre pelo menos 2 contas bancárias.'); return; }
         const fromSel = $('#transfer-from');
@@ -3622,9 +3621,27 @@
         }).join('');
         fromSel.innerHTML = opts;
         toSel.innerHTML = opts;
-        toSel.value = accounts[1].id;
-        $('#transfer-amount').value = '';
-        $('#transfer-date').value = isoDate(new Date());
+
+        const existing = id ? FinDB.transfers.get(id) : null;
+        if (id && !existing) { toast('Transferência não encontrada.'); return; }
+
+        state.transferEditId = existing ? existing.id : null;
+        if (existing) {
+            fromSel.value = existing.from_account_id;
+            toSel.value = existing.to_account_id;
+            $('#transfer-amount').value = existing.amount != null ? String(existing.amount) : '';
+            $('#transfer-date').value = existing.date || isoDate(new Date());
+            $('#transfer-sheet-title').textContent = 'Editar transferência';
+            $('#btn-transfer-save').textContent = 'SALVAR';
+            $('#btn-transfer-delete').hidden = false;
+        } else {
+            toSel.value = accounts[1].id;
+            $('#transfer-amount').value = '';
+            $('#transfer-date').value = isoDate(new Date());
+            $('#transfer-sheet-title').textContent = 'Nova transferência';
+            $('#btn-transfer-save').textContent = 'TRANSFERIR';
+            $('#btn-transfer-delete').hidden = true;
+        }
         openSheet('sheet-transfer');
     }
     async function saveTransfer() {
@@ -3636,9 +3653,29 @@
         if (!amount || amount <= 0) { toast('Valor inválido.'); return; }
         if (!date) { toast('Informe a data de efetivação.'); return; }
         try {
-            await FinDB.transfers.create({ fromAccountId: from, toAccountId: to, amount, date });
-            toast('Transferência criada.');
+            const payload = { fromAccountId: from, toAccountId: to, amount, date };
+            if (state.transferEditId) {
+                await FinDB.transfers.update(state.transferEditId, payload);
+                toast('Transferência atualizada.');
+            } else {
+                await FinDB.transfers.create(payload);
+                toast('Transferência criada.');
+            }
+            state.transferEditId = null;
             closeSheet('sheet-transfer');
+            renderAccounts();
+            renderTransfers();
+        } catch (e) { toast(e.message || e); }
+    }
+    async function deleteTransfer() {
+        if (!state.transferEditId) return;
+        const ok = await confirmAction('Apagar transferência?', 'Esta ação não pode ser desfeita.');
+        if (!ok) return;
+        try {
+            await FinDB.transfers.remove(state.transferEditId);
+            state.transferEditId = null;
+            closeSheet('sheet-transfer');
+            toast('Transferência apagada.');
             renderAccounts();
             renderTransfers();
         } catch (e) { toast(e.message || e); }
@@ -4198,6 +4235,7 @@
         const btnGoalContrib = $('#btn-goal-contrib-save');
         if (btnGoalContrib) btnGoalContrib.addEventListener('click', saveGoalContribute);
         $('#btn-transfer-save').addEventListener('click', saveTransfer);
+        $('#btn-transfer-delete').addEventListener('click', deleteTransfer);
 
         // ===== CARDS =====
         $('#btn-add-card').addEventListener('click', () => openCardForm(null));

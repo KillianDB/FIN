@@ -1762,13 +1762,22 @@
             _viewerMemberId ? [_viewerMemberId, _viewerMemberId] : []
         );
     }
+    function transferGet(id) {
+        return one(`SELECT * FROM transfers WHERE id=? AND deleted_at IS NULL`, [id]);
+    }
+    function resolveTransferAccounts(fromAccountId, toAccountId) {
+        if (!fromAccountId || !toAccountId || fromAccountId === toAccountId) {
+            throw new Error('Selecione duas contas distintas.');
+        }
+        const fromAcc = one(`SELECT id, member_id, name FROM bank_accounts WHERE id=? AND deleted_at IS NULL`, [fromAccountId]);
+        const toAcc = one(`SELECT id, member_id, name FROM bank_accounts WHERE id=? AND deleted_at IS NULL`, [toAccountId]);
+        if (!fromAcc || !toAcc) throw new Error('Conta bancaria nao encontrada.');
+        return { fromAcc, toAcc };
+    }
     async function transferCreate({ fromId, toId, fromAccountId, toAccountId, amount, date, comment }) {
         const fromAccId = fromAccountId || fromId;
         const toAccId = toAccountId || toId;
-        if (!fromAccId || !toAccId || fromAccId === toAccId) throw new Error('Selecione duas contas distintas.');
-        const fromAcc = one(`SELECT id, member_id, name FROM bank_accounts WHERE id=? AND deleted_at IS NULL`, [fromAccId]);
-        const toAcc = one(`SELECT id, member_id, name FROM bank_accounts WHERE id=? AND deleted_at IS NULL`, [toAccId]);
-        if (!fromAcc || !toAcc) throw new Error('Conta bancaria nao encontrada.');
+        const { fromAcc, toAcc } = resolveTransferAccounts(fromAccId, toAccId);
         const id = uid(); const ts = nowMs();
         run(
             `INSERT INTO transfers(
@@ -1778,7 +1787,28 @@
             [id, fid(), fromAcc.member_id, toAcc.member_id, fromAcc.id, toAcc.id, Number(amount), date, comment || null, ts, ts]
         );
         await persist();
-        return one(`SELECT * FROM transfers WHERE id=?`, [id]);
+        return transferGet(id);
+    }
+    async function transferUpdate(id, { fromAccountId, toAccountId, amount, date, comment }) {
+        const cur = transferGet(id);
+        if (!cur) throw new Error('Transferencia nao encontrada.');
+        const fromAccId = fromAccountId || cur.from_account_id;
+        const toAccId = toAccountId || cur.to_account_id;
+        const { fromAcc, toAcc } = resolveTransferAccounts(fromAccId, toAccId);
+        const amt = amount != null ? Number(amount) : Number(cur.amount);
+        if (!amt || amt <= 0) throw new Error('Valor invalido.');
+        const d = (date != null ? String(date) : cur.date || '').trim();
+        if (!d) throw new Error('Informe a data de efetivacao.');
+        const c = comment !== undefined ? (comment || null) : cur.comment;
+        run(
+            `UPDATE transfers
+                SET from_member_id=?, to_member_id=?, from_account_id=?, to_account_id=?,
+                    amount=?, date=?, comment=?, updated_at=?
+              WHERE id=?`,
+            [fromAcc.member_id, toAcc.member_id, fromAcc.id, toAcc.id, amt, d, c, nowMs(), id]
+        );
+        await persist();
+        return transferGet(id);
     }
     async function transferDelete(id) {
         const ts = nowMs();
@@ -2900,7 +2930,7 @@
                       firstDueDate, installmentDueDates,
                       aggregateByCategory: txAggregateByCategory, total: txTotal, balance: memberBalance },
         tags:       { list: tagsList },
-        transfers:  { list: transfersList, create: transferCreate, remove: transferDelete },
+        transfers:  { list: transfersList, get: transferGet, create: transferCreate, update: transferUpdate, remove: transferDelete },
         game: {
             seed: seedGamificationIfEmpty,
             homeHud, weekBoard, processMonthlyTop, MONTH_TOP_COINS, budgetProgress, familyStreak, onboardingStatus,
