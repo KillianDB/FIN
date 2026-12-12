@@ -97,6 +97,8 @@
         const list = FinDB.tx.list({ from, to });
         const tx = [];
         for (const t of list) {
+            // Espelhos de transferencia ja entram na secao Transferencias.
+            if (t.transfer_id) continue;
             if (accountKey) {
                 if (accountKey.startsWith('a:') && t.account_id !== accountKey.slice(2)) continue;
                 if (accountKey.startsWith('c:') && t.credit_card_id !== accountKey.slice(2)) continue;
@@ -801,6 +803,7 @@
         const existing = new Map();
         const from = imp.minDate, to = imp.maxDate;
         for (const t of FinDB.tx.list({ from, to })) {
+            if (t.transfer_id) continue;
             const cat = t.category_id && c.catById[t.category_id] ? c.catById[t.category_id].name : '';
             const acct = t.credit_card_id ? 'c:' + t.credit_card_id : (t.account_id ? 'a:' + t.account_id : '');
             const k = dupKey(t.type, t.date, t.amount, cat, acct, t.comment || '');

@@ -189,9 +189,14 @@
                 <div class="chart-center">
                     <div class="chart-amount" id="chart-amount">R$ 0</div>
                 </div>
-                <button class="fab" id="btn-add-tx" aria-label="Adicionar transação">
-                    <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>
-                </button>
+                <div class="fab-stack">
+                    <button class="fab fab-transfer" id="btn-add-transfer" aria-label="Adicionar transferência">
+                        <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3z"/></svg>
+                    </button>
+                    <button class="fab" id="btn-add-tx" aria-label="Adicionar transação">
+                        <svg viewBox="0 0 24 24" width="28" height="28"><path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>
+                    </button>
+                </div>
             </div>
 
             <div class="list" id="category-list"></div>

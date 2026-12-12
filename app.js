@@ -67,7 +67,8 @@
         house:    'M12 3L2 12h3v8h6v-6h2v6h6v-8h3L12 3zm5 15h-2v-6H9v6H7v-7.81l5-4.5 5 4.5V18z',
         piggy:    'M19.83 7.5l-2.27-2.27c.07-.42.18-.81.18-1.23 0-1.66-1.34-3-3-3-.48 0-.94.12-1.36.32L12.28 0H9.5v2.5C6.47 2.5 4 4.97 4 8v2.5H2v3h2.25c.41 2.66 2.3 4.84 4.75 5.66V22h6v-2.84c1.7-.57 3.14-1.82 4.04-3.41l1.46 1.46L22 15.83 19.83 7.5zM16 14c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1zm-2.5-6.5c0 .83-.67 1.5-1.5 1.5s-1.5-.67-1.5-1.5.67-1.5 1.5-1.5 1.5.67 1.5 1.5z',
         receipt:  'M18 17H6v-2h12v2zm0-4H6v-2h12v2zm0-4H6V7h12v2zM3 22l1.5-1.5L6 22l1.5-1.5L9 22l1.5-1.5L12 22l1.5-1.5L15 22l1.5-1.5L18 22l1.5-1.5L21 22V2l-1.5 1.5L18 2l-1.5 1.5L15 2l-1.5 1.5L12 2l-1.5 1.5L9 2 7.5 3.5 6 2 4.5 3.5 3 2v20z',
-        coin:     'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1.41 16.09V20h-2.67v-1.93c-1.71-.36-3.16-1.46-3.27-3.4h1.96c.1 1.05.82 1.87 2.65 1.87 1.96 0 2.4-.98 2.4-1.59 0-.83-.44-1.61-2.67-2.14-2.48-.6-4.18-1.62-4.18-3.67 0-1.72 1.39-2.84 3.11-3.21V4h2.67v1.95c1.86.45 2.79 1.86 2.85 3.39H14.3c-.05-1.11-.64-1.87-2.22-1.87-1.5 0-2.4.68-2.4 1.64 0 .84.65 1.39 2.67 1.91s4.18 1.39 4.18 3.91c-.01 1.83-1.38 2.83-3.12 3.16z'
+        coin:     'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1.41 16.09V20h-2.67v-1.93c-1.71-.36-3.16-1.46-3.27-3.4h1.96c.1 1.05.82 1.87 2.65 1.87 1.96 0 2.4-.98 2.4-1.59 0-.83-.44-1.61-2.67-2.14-2.48-.6-4.18-1.62-4.18-3.67 0-1.72 1.39-2.84 3.11-3.21V4h2.67v1.95c1.86.45 2.79 1.86 2.85 3.39H14.3c-.05-1.11-.64-1.87-2.22-1.87-1.5 0-2.4.68-2.4 1.64 0 .84.65 1.39 2.67 1.91s4.18 1.39 4.18 3.91c-.01 1.83-1.38 2.83-3.12 3.16z',
+        transfer: 'M6.99 11 3 15l3.99 4v-3H14v-2H6.99v-3zM21 9l-3.99-4v3H10v2h7.01v3z'
     };
 
     // Sempre todos os ícones definidos em ICONS (fonte única da biblioteca)
@@ -932,6 +933,7 @@
                 applied = pull.applied || 0;
                 // se a familia esta nova e ainda sem categorias mesmo apos pull, semeia padroes
                 await FinDB.seedDefaultsIfEmpty();
+                try { await FinDB.transfers.backfillTx(); } catch (e) { console.warn(e); }
             }
         } catch (e) { console.warn('pull falhou', e); }
         // apuracao de premios so depois do pull, para nao pagar duas vezes
@@ -1724,33 +1726,51 @@
         const members = indexBy(FinDB.members.list(), 'id');
         const cards = indexBy(FinDB.cards.list(), 'id');
         const accounts = indexBy(FinDB.accounts.list(), 'id');
+        const transfersById = indexBy(FinDB.transfers.list(), 'id');
         for (const t of txs) {
+            const isTransfer = !!t.transfer_id;
             const cat = cats[t.category_id];
             const member = members[t.payer_id];
             const card = t.credit_card_id ? cards[t.credit_card_id] : null;
             const acc = t.account_id ? accounts[t.account_id] : null;
-            const source = card ? card.name : (acc ? acc.name : null);
-            const splits = FinDB.tx.get(t.id).splits;
+            const tr = isTransfer ? (transfersById[t.transfer_id] || FinDB.transfers.get(t.transfer_id)) : null;
+            let source = card ? card.name : (acc ? acc.name : null);
+            if (isTransfer && tr) {
+                const fromName = tr.from_name || (accounts[tr.from_account_id] && accounts[tr.from_account_id].name) || '?';
+                const toName = tr.to_name || (accounts[tr.to_account_id] && accounts[tr.to_account_id].name) || '?';
+                source = t.type === 'expense'
+                    ? `${fromName} → ${toName}`
+                    : `${toName} ← ${fromName}`;
+            }
+            const splits = isTransfer ? [] : FinDB.tx.get(t.id).splits;
             const instBadge = (t.installment_count && t.installment_count > 1)
                 ? `<span class="split-badge">${t.installment_number}/${t.installment_count}</span>`
                 : '';
             const splitBadge = splits.length ? '<span class="split-badge">dividida</span>' : '';
+            const transferBadge = isTransfer ? '<span class="split-badge">transferência</span>' : '';
             const metaParts = [
                 member ? member.name : null,
                 source,
                 parseISO(t.date).toLocaleDateString('pt-BR'),
                 t.comment || null
             ].filter(Boolean);
+            const title = isTransfer ? 'Transferência' : ((cat && cat.name) || 'Sem categoria');
+            const iconHtml = isTransfer
+                ? `<span class="cat-icon" style="background:var(--muted-icon);color:var(--primary-2)">${iconHTML('transfer', 22)}</span>`
+                : catIconHTML(cat || { color: 'var(--muted-icon)', icon: 'help' });
             const row = document.createElement('div');
             row.className = 'row-item transaction-row';
             row.innerHTML = `
-                ${catIconHTML(cat || { color: 'var(--muted-icon)', icon: 'help' })}
+                ${iconHtml}
                 <div>
-                    <div class="name">${escapeHTML((cat && cat.name) || 'Sem categoria')}${instBadge}${splitBadge}</div>
+                    <div class="name">${escapeHTML(title)}${transferBadge}${instBadge}${splitBadge}</div>
                     <div class="meta">${escapeHTML(metaParts.join(' · '))}</div>
                 </div>
                 <div class="amt ${t.type}">${t.type === 'income' ? '+' : '-'} ${fmtBRL(t.amount)}</div>`;
-            row.addEventListener('click', () => openTxForm(t.id));
+            row.addEventListener('click', () => {
+                if (isTransfer) openTransferSheet(t.transfer_id);
+                else openTxForm(t.id);
+            });
             list.appendChild(row);
         }
     }
@@ -1769,6 +1789,11 @@
         const f = state.txForm;
         if (id) {
             const tx = FinDB.tx.get(id);
+            if (!tx) { toast('Transação não encontrada.'); return; }
+            if (tx.transfer_id) {
+                openTransferSheet(tx.transfer_id);
+                return;
+            }
             f.id = tx.id;
             f.type = tx.type;
             f.amount = Number(tx.amount);
@@ -3605,7 +3630,7 @@
             const toLabel = t.to_member_name && t.to_name !== t.to_member_name
                 ? `${t.to_name} (${t.to_member_name})` : (t.to_name || '?');
             row.innerHTML = `
-                <span class="cat-icon" style="background:var(--muted-icon);color:var(--primary-2)">${iconHTML('chart', 20)}</span>
+                <span class="cat-icon" style="background:var(--muted-icon);color:var(--primary-2)">${iconHTML('transfer', 20)}</span>
                 <div>
                     <div class="name">${escapeHTML(fromLabel)} → ${escapeHTML(toLabel)}</div>
                     <div class="meta">${parseISO(t.date).toLocaleDateString('pt-BR')}${t.comment ? ' · ' + escapeHTML(t.comment) : ''}</div>
@@ -3617,6 +3642,7 @@
     }
 
     function openTransferSheet(id) {
+        const editId = (typeof id === 'string' && id) ? id : null;
         const accounts = FinDB.accounts.list();
         if (accounts.length < 2) { toast('Cadastre pelo menos 2 contas bancárias.'); return; }
         const fromSel = $('#transfer-from');
@@ -3628,8 +3654,8 @@
         fromSel.innerHTML = opts;
         toSel.innerHTML = opts;
 
-        const existing = id ? FinDB.transfers.get(id) : null;
-        if (id && !existing) { toast('Transferência não encontrada.'); return; }
+        const existing = editId ? FinDB.transfers.get(editId) : null;
+        if (editId && !existing) { toast('Transferência não encontrada.'); return; }
 
         state.transferEditId = existing ? existing.id : null;
         if (existing) {
@@ -3671,6 +3697,8 @@
             closeSheet('sheet-transfer');
             renderAccounts();
             renderTransfers();
+            renderHome();
+            renderTransactions();
         } catch (e) { toast(e.message || e); }
     }
     async function deleteTransfer() {
@@ -3684,6 +3712,8 @@
             toast('Transferência apagada.');
             renderAccounts();
             renderTransfers();
+            renderHome();
+            renderTransactions();
         } catch (e) { toast(e.message || e); }
     }
 
@@ -4002,8 +4032,9 @@
             renderHome();
         });
 
-        // FAB add transaction (home)
+        // FAB add transaction / transfer (home)
         $('#btn-add-tx').addEventListener('click', () => openTxForm(null));
+        $('#btn-add-transfer').addEventListener('click', () => openTransferSheet(null));
 
         // calendário do formulário de tx
         $('#cal-prev').addEventListener('click', () => {
@@ -4125,7 +4156,7 @@
         // ===== ACCOUNTS (bancárias) + MEMBROS =====
         $('#btn-add-account').addEventListener('click', () => openBankAccountForm(null));
         $('#btn-history-list').addEventListener('click', () => { showScreen('transfers'); renderTransfers(); });
-        $('#btn-new-transfer').addEventListener('click', openTransferSheet);
+        $('#btn-new-transfer').addEventListener('click', () => openTransferSheet(null));
         $('#btn-account-save').addEventListener('click', saveBankAccountForm);
         $('#btn-account-delete').addEventListener('click', deleteBankAccount);
         $('#account-member-select').addEventListener('click', openAccountMemberPicker);

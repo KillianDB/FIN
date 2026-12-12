@@ -352,10 +352,17 @@ input, textarea, select {
     font-size: 28px;
     font-weight: 700;
 }
-.fab {
+.fab-stack {
     position: absolute;
     right: -10px;
     bottom: 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+}
+.fab {
+    position: relative;
     width: 56px;
     height: 56px;
     border-radius: 50%;
@@ -370,6 +377,14 @@ input, textarea, select {
     transition: transform .12s;
 }
 .fab:active { transform: scale(.95); }
+.fab-transfer {
+    width: 48px;
+    height: 48px;
+    background: var(--bg-3);
+    color: var(--primary-2);
+    box-shadow: var(--shadow-soft);
+}
+.fab-transfer:active { transform: scale(.95); }
 
 .fab-bottom {
     position: fixed;
