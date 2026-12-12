@@ -419,12 +419,19 @@ input, textarea, select {
     font-size: 15px;
     min-width: 80px;
     text-align: right;
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 .row-item .name {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 15px;
+}
+/* Permite a coluna do texto encolher no grid; sem isso o valor sai do card */
+.row-item > :nth-child(2) {
+    min-width: 0;
+    overflow: hidden;
 }
 .cat-icon {
     width: 40px;
@@ -447,6 +454,9 @@ input, textarea, select {
     color: var(--text-dim);
     font-size: 12px;
     margin-top: 2px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .transaction-row .amt.income { color: var(--success); }
 .transaction-row .amt.expense { color: var(--expense); }
