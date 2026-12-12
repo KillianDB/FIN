@@ -938,7 +938,10 @@
         await runPersonalBudgetRewards();
         const before = getMyMember();
         autoLinkMyMember()
-            .then((m) => { if (m && (!before || before.id !== m.id)) renderAll(); })
+            .then(async (m) => {
+                const linksChanged = await refreshMemberLinks();
+                if (linksChanged || (m && (!before || before.id !== m.id))) renderAll();
+            })
             .catch((e) => console.warn(e));
         return applied;
     }
@@ -1390,12 +1393,13 @@
                 if (state.memberLinks[k] === state.user.id) delete state.memberLinks[k];
             }
             if (id) state.memberLinks[id] = state.user.id;
+            FinDB.game.setMemberLinks({ [id || '']: state.user.id }, { merge: true }).catch(() => {});
         }
     }
 
     async function refreshMemberLinks() {
         const fid = state.currentFamily && state.currentFamily.id;
-        if (!fid || !state.user) return;
+        if (!fid || !state.user) return false;
         try {
             const r = await FinAuth.familyMembers(fid);
             state.memberLinks = {};
@@ -1405,7 +1409,9 @@
                     if (state.currentFamily) state.currentFamily.member_id = m.member_id || null;
                 }
             }
+            return await FinDB.game.setMemberLinks(state.memberLinks);
         } catch (e) { console.warn('refreshMemberLinks', e); }
+        return false;
     }
 
     function normName(s) {
@@ -3727,7 +3733,7 @@
                 state.currentFamily = f;
                 try { await FinDB.sync.pull(f.id); } catch {}
                 await FinDB.seedDefaultsIfEmpty();
-                try { await autoLinkMyMember(); } catch (e) { console.warn(e); }
+                try { await autoLinkMyMember(); await refreshMemberLinks(); } catch (e) { console.warn(e); }
                 await runPersonalBudgetRewards();
                 renderAll();
                 await renderFamiliesScreen();

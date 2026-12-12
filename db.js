@@ -1336,7 +1336,7 @@
         let game = null;
         if (!skipGamification) {
             game = await onTransactionCreated({
-                txId: id, payerId: src.payerId, date, comment, createdByUserId
+                txId: id, comment, createdByUserId
             });
         }
         await persist();
@@ -1696,7 +1696,7 @@
         let game = null;
         if (created.length) {
             game = await onTransactionCreated({
-                txId: created[0], payerId: src.payerId, date: purchaseDate, comment, createdByUserId
+                txId: created[0], comment, createdByUserId
             });
         }
         await persist();
@@ -2155,10 +2155,49 @@
         const d = new Date(Number(ms));
         return `${d.getFullYear()}-${_pad2(d.getMonth() + 1)}-${_pad2(d.getDate())}`;
     }
+    // Vinculo usuario -> membro (quem CADASTROU o lancamento), cacheado em meta para funcionar offline.
+    function _userMemberMap() {
+        const r = one(`SELECT value FROM meta WHERE key='member_links'`);
+        try { return (r && JSON.parse(r.value)) || {}; } catch (_) { return {}; }
+    }
+    /** memberToUser: { memberId: userId }. merge=true so atualiza os usuarios informados. */
+    async function setMemberLinks(memberToUser, opts) {
+        if (!_db) return false;
+        const merge = !!(opts && opts.merge);
+        const map = merge ? _userMemberMap() : {};
+        for (const [mid, uidv] of Object.entries(memberToUser || {})) {
+            if (!uidv) continue;
+            delete map[uidv];
+            for (const u of Object.keys(map)) { if (map[u] === mid) delete map[u]; }
+            if (mid) map[uidv] = mid;
+        }
+        const json = JSON.stringify(map);
+        const cur = one(`SELECT value FROM meta WHERE key='member_links'`);
+        if (cur && cur.value === json) return false;
+        run(`INSERT INTO meta(key,value) VALUES('member_links', ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, [json]);
+        await persist();
+        return true;
+    }
+    function memberOfUser(userId) {
+        return userId ? (_userMemberMap()[userId] || null) : null;
+    }
+    function _usersOfMember(memberId) {
+        const map = _userMemberMap();
+        return Object.keys(map).filter(u => map[u] === memberId);
+    }
     function checkinDays(memberId) {
-        const list = memberId
-            ? rows(`SELECT DISTINCT created_at AS t FROM transactions WHERE deleted_at IS NULL AND payer_id=?`, [memberId])
-            : rows(`SELECT DISTINCT created_at AS t FROM transactions WHERE deleted_at IS NULL`);
+        let list;
+        if (memberId) {
+            const users = _usersOfMember(memberId);
+            if (!users.length) return new Set();
+            list = rows(
+                `SELECT DISTINCT created_at AS t FROM transactions
+                  WHERE deleted_at IS NULL AND created_by_user_id IN (${users.map(() => '?').join(',')})`,
+                users
+            );
+        } else {
+            list = rows(`SELECT DISTINCT created_at AS t FROM transactions WHERE deleted_at IS NULL`);
+        }
         const set = new Set();
         for (const r of list) { if (r.t != null) set.add(_localIso(r.t)); }
         return set;
@@ -2265,38 +2304,40 @@
         return true;
     }
 
-    async function onTransactionCreated({ txId, payerId, date, comment, createdByUserId }) {
+    // Pontos e moedas vao para quem CADASTROU o lancamento (nao para o membro vinculado a ele),
+    // contando o dia do cadastro: 1 por dia por membro.
+    async function onTransactionCreated({ txId, comment, createdByUserId }) {
         try {
             await seedGamificationIfEmpty();
-            const memberId = payerId;
-            const d = date || isoToday();
+            const memberId = memberOfUser(createdByUserId);
+            const d = isoToday();
             const gained = [];
-            const daily = await awardXp({
-                memberId, source: 'daily_tx', refId: `daily:${memberId}:${d}`,
-                points: 10, coins: 3, date: d
-            });
-            if (daily) gained.push({ ...daily, reason: '1o lancamento do dia' });
-            if (comment && String(comment).trim()) {
-                const q = await awardXp({
-                    memberId, source: 'quality_tx', refId: `quality:${txId}`,
-                    points: 2, coins: 0, date: d
+            let streak = null;
+            if (memberId) {
+                const daily = await awardXp({
+                    memberId, source: 'daily_tx', refId: `daily:${memberId}:${d}`,
+                    points: 10, coins: 1, date: d
                 });
-                if (q) gained.push({ ...q, reason: 'comentario' });
+                if (daily) gained.push({ ...daily, reason: '1o cadastro do dia' });
+                if (comment && String(comment).trim()) {
+                    const q = await awardXp({
+                        memberId, source: 'quality_tx', refId: `quality:${txId}`,
+                        points: 2, coins: 0, date: d
+                    });
+                    if (q) gained.push({ ...q, reason: 'comentario' });
+                }
+                streak = await refreshMemberStreak(memberId);
+                const txCount = one(
+                    `SELECT COUNT(1) AS c FROM transactions WHERE deleted_at IS NULL AND created_by_user_id=?`,
+                    [createdByUserId]
+                );
+                if (txCount && txCount.c === 1) await grantBadge(memberId, 'first_tx');
             }
-            const streak = await refreshMemberStreak(memberId);
-            const txCount = one(
-                `SELECT COUNT(1) AS c FROM transactions WHERE deleted_at IS NULL AND payer_id=?`,
-                [memberId]
-            );
-            if (txCount && txCount.c === 1) await grantBadge(memberId, 'first_tx');
 
-            // familia: todos os membros com >=1 tx no dia
+            // familia: todos os membros cadastraram algo hoje
             const members = membersList();
-            if (members.length > 1) {
-                const all = members.every(m => one(
-                    `SELECT 1 AS x FROM transactions WHERE deleted_at IS NULL AND payer_id=? AND date=? LIMIT 1`,
-                    [m.id, d]
-                ));
+            if (memberId && members.length > 1) {
+                const all = members.every(m => checkinDays(m.id).has(d));
                 if (all) {
                     for (const m of members) {
                         const g = await awardXp({
@@ -2332,7 +2373,6 @@
                 }
             }
 
-            void createdByUserId;
             return { gained, streak, familyStreak: fStreak };
         } catch (e) {
             console.warn('gamification side-effect failed', e);
@@ -2938,7 +2978,8 @@
             rewardsList, inventoryList, loadoutList,
             goalsList, goalCreate, goalContribute,
             missionsList, missionCreate, missionMarkDone, missionApprove, missionReject,
-            challengesList, familySettingsGet, titleForLevel, levelFromXp
+            challengesList, familySettingsGet, titleForLevel, levelFromXp,
+            setMemberLinks, memberOfUser
         },
         // orcamento pessoal (privado por usuario, ou compartilhado com a familia)
         setCurrentUser,
