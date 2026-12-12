@@ -3887,8 +3887,12 @@
                 case 'import':       showScreen('reports'); break;
                 case 'sync':
                     toast('Sincronizando...');
-                    try { const r = await FinDB.sync.full(); renderAll(); toast('Sincronizado.'); }
-                    catch (e) { toast('Falha na sincronização: ' + (e.message || e)); }
+                    try {
+                        const r = await FinDB.sync.full();
+                        renderAll();
+                        const failed = [r.pull, r.push].find(x => x && !x.ok && x.reason !== 'busy');
+                        toast(failed ? 'Falha na sincronização: ' + (failed.reason || 'erro') : 'Sincronizado.');
+                    } catch (e) { toast('Falha na sincronização: ' + (e.message || e)); }
                     break;
                 case 'logout': {
                     const ok = await confirmAction('Sair', 'Deseja sair da sua conta? Os dados ficam no servidor — você pode entrar novamente quando quiser.');

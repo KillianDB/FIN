@@ -559,7 +559,10 @@ export const SCHEMA_ALTERS = [
     { table: 'members',      column: 'login_enabled',       ddl: 'INTEGER NOT NULL DEFAULT 1' },
     { table: 'members',      column: 'allowance_amount',    ddl: 'REAL' },
     { table: 'members',      column: 'allowance_day',       ddl: 'INTEGER' },
-    { table: 'members',      column: 'avatar',              ddl: 'TEXT' }
+    { table: 'members',      column: 'avatar',              ddl: 'TEXT' },
+    // Hora (do servidor) em que a linha foi gravada aqui. O pull filtra por ela, e nao por
+    // updated_at (relogio do aparelho), para nao perder linhas que chegam atrasadas.
+    ...Object.keys(SYNC_TABLES).map(table => ({ table, column: 'synced_at', ddl: 'INTEGER' }))
 ];
 
 /** Indices que dependem de colunas adicionadas via ALTER — rodam depois dos ALTERs. */
@@ -568,7 +571,8 @@ export const SCHEMA_POST_INDEXES = [
     'CREATE INDEX IF NOT EXISTS idx_tx_install_grp ON transactions(installment_group_id)',
     'CREATE INDEX IF NOT EXISTS idx_tx_account ON transactions(account_id)',
     'CREATE INDEX IF NOT EXISTS idx_tr_from_account ON transfers(from_account_id)',
-    'CREATE INDEX IF NOT EXISTS idx_tr_to_account ON transfers(to_account_id)'
+    'CREATE INDEX IF NOT EXISTS idx_tr_to_account ON transfers(to_account_id)',
+    ...Object.keys(SYNC_TABLES).map(t => `CREATE INDEX IF NOT EXISTS idx_${t}_synced ON ${t}(family_id, synced_at)`)
 ];
 
 /**
@@ -577,5 +581,6 @@ export const SCHEMA_POST_INDEXES = [
  */
 export const SCHEMA_BACKFILLS = [
     `UPDATE members SET kind = 'adult' WHERE kind IS NULL OR TRIM(kind) = ''`,
-    `UPDATE members SET login_enabled = 1 WHERE login_enabled IS NULL`
+    `UPDATE members SET login_enabled = 1 WHERE login_enabled IS NULL`,
+    ...Object.keys(SYNC_TABLES).map(t => `UPDATE ${t} SET synced_at = updated_at WHERE synced_at IS NULL`)
 ];

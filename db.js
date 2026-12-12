@@ -1801,14 +1801,19 @@
         _syncTimer = setTimeout(() => { _syncTimer = null; syncPush().catch(e => console.warn('sync push falhou', e)); }, 1500);
     }
 
+    // Ao mudar, todo aparelho refaz uma vez o pull e o push completos (LWW descarta o que ja
+    // existe). v2: o pull filtrava por updated_at e pulava linhas enviadas com atraso.
+    const SYNC_EPOCH = 2;
+
     async function getLastPulledAt(familyId) {
         const fam = await getFamily(familyId);
-        return (fam && fam.lastPulledAt) || 0;
+        return (fam && fam.pullEpoch === SYNC_EPOCH && fam.lastPulledAt) || 0;
     }
     async function setLastPulledAt(familyId, ts) {
         const fam = await getFamily(familyId);
         if (fam) {
             fam.lastPulledAt = ts;
+            fam.pullEpoch = SYNC_EPOCH;
             const t = idbTx(_idb, STORE_FAMILIES, 'readwrite');
             await idbPut(t, fam);
         }
@@ -1820,12 +1825,13 @@
     const PUSH_OVERLAP_MS = 30000; // reenvia uma folga (inofensivo) para cobrir updated_at gerado antes de um await
     async function getLastPushedAt(familyId) {
         const fam = await getFamily(familyId);
-        return (fam && fam.lastPushedAt) || 0;
+        return (fam && fam.pushEpoch === SYNC_EPOCH && fam.lastPushedAt) || 0;
     }
     async function setLastPushedAt(familyId, ts) {
         const fam = await getFamily(familyId);
         if (fam) {
             fam.lastPushedAt = ts;
+            fam.pushEpoch = SYNC_EPOCH;
             const t = idbTx(_idb, STORE_FAMILIES, 'readwrite');
             await idbPut(t, fam);
         }
@@ -1848,10 +1854,15 @@
             return { ok: false, reason: 'http_' + res.status };
         }
         const data = await res.json();
-        // Aplica somente se o banco aberto for o da familia certa. Linhas que ja temos
-        // (ex.: o eco do nosso proprio push) nao contam nem disparam persist/push.
+        // Trocou de familia durante o pull: descarta sem avancar a marca, senao essas
+        // mudancas nunca mais seriam baixadas.
+        if (_currentFamilyId !== fId || !_db) {
+            emitSync({ phase: 'pull', running: false, error: 'familia_trocada' });
+            return { ok: false, reason: 'familia_trocada' };
+        }
+        // Linhas que ja temos (ex.: o eco do nosso proprio push) nao contam nem disparam persist/push.
         let applied = 0;
-        if (countChanges(data.changes) && _currentFamilyId === fId && _db) {
+        if (countChanges(data.changes)) {
             applied = applyServerChanges(data.changes || {});
             if (applied) await persist();
         }

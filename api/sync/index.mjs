@@ -9,6 +9,8 @@
  *   - DELETE: marca deleted_at (soft delete) com a mesma logica.
  *   - O cliente envia o conjunto inteiro de colunas que conhece.
  *   - O servidor responde "now" (timestamp do servidor) que o cliente guarda como ultimo sync.
+ *   - O pull filtra por synced_at (hora do servidor na gravacao), nunca por updated_at: uma
+ *     linha criada offline e enviada horas depois tem updated_at antigo, mas synced_at novo.
  *
  * PRIVACIDADE (tabelas em PRIVATE_TABLES, ex.: orcamento pessoal):
  *   - Pull: so entrega linhas do proprio usuario (owner_user_id) ou com visibility = 'family'.
@@ -27,6 +29,9 @@ import { readJson, ok, badRequest, forbidden, serverError } from '../_lib/http.m
 
 const TABLES = Object.keys(SYNC_TABLES);
 const VISIBILITIES = new Set(['private', 'family']);
+// Push gravado durante um pull (ou por outra instancia com relogio um pouco diferente)
+// pode ter synced_at menor que o "now" devolvido; o proximo pull rebaixa essa janela.
+const PULL_OVERLAP_MS = 60000;
 const SESSION_USER = `(SELECT user_id FROM sessions WHERE token = ?)`;
 
 const membershipQuery = (token, familyId) => ({
@@ -57,7 +62,7 @@ function pullQueries(token, familyId, since) {
         if (!PRIVATE_TABLES[t]) {
             out.push({
                 table: t,
-                sql: `SELECT ${cols} FROM ${t} WHERE family_id = ? AND updated_at > ? ORDER BY updated_at`,
+                sql: `SELECT ${cols} FROM ${t} WHERE family_id = ? AND synced_at > ? ORDER BY synced_at`,
                 args: [familyId, since]
             });
             continue;
@@ -65,9 +70,9 @@ function pullQueries(token, familyId, since) {
         out.push({
             table: t,
             sql: `SELECT ${cols} FROM ${t}
-                   WHERE family_id = ? AND updated_at > ?
+                   WHERE family_id = ? AND synced_at > ?
                      AND (owner_user_id = ${SESSION_USER} OR visibility = 'family')
-                   ORDER BY updated_at`,
+                   ORDER BY synced_at`,
             args: [familyId, since, token]
         });
         if (since > 0) {
@@ -75,7 +80,7 @@ function pullQueries(token, familyId, since) {
                 table: t,
                 hidden: true,
                 sql: `SELECT id, updated_at FROM ${t}
-                       WHERE family_id = ? AND updated_at > ?
+                       WHERE family_id = ? AND synced_at > ?
                          AND owner_user_id <> ${SESSION_USER} AND visibility <> 'family'`,
                 args: [familyId, since, token]
             });
@@ -85,6 +90,7 @@ function pullQueries(token, familyId, since) {
 }
 
 async function pull(req, res, familyId, url) {
+    const startedAt = Date.now();
     const since = parseInt(url.searchParams.get('since') || '0', 10) || 0;
     // As consultas de dados rodam junto com a validacao da sessao; o resultado so e
     // devolvido depois que sessao e membro da familia forem confirmados.
@@ -109,7 +115,7 @@ async function pull(req, res, familyId, url) {
             deleted_at: r.updated_at
         })));
     });
-    return ok(res, { now: Date.now(), changes: out });
+    return ok(res, { now: startedAt - PULL_OVERLAP_MS, changes: out });
 }
 
 /**
@@ -151,6 +157,7 @@ async function push(req, res, familyId) {
     if (!changes || typeof changes !== 'object') return badRequest(res, 'changes_obrigatorio');
 
     const stats = { applied: 0, skipped: 0, byTable: {} };
+    const syncedAt = Date.now();
 
     // Tabelas em ordem (ex.: personal_budgets antes de personal_budget_items, que
     // confere o orcamento ja gravado).
@@ -187,12 +194,14 @@ async function push(req, res, familyId) {
             if (isPrivate && !(await preparePrivateRow(t, row, existing, user, fm))) { skipped++; continue; }
 
             // O WHERE do upsert repete o LWW no proprio banco: protege contra pushes concorrentes.
-            const sets = cols.filter(c => c !== 'id').map(c => `${c} = excluded.${c}`).join(',');
+            const wcols = [...cols, 'synced_at'];
+            row.synced_at = syncedAt;
+            const sets = wcols.filter(c => c !== 'id').map(c => `${c} = excluded.${c}`).join(',');
             writes.push({
-                sql: `INSERT INTO ${t}(${cols.join(',')}) VALUES(${cols.map(() => '?').join(',')})
+                sql: `INSERT INTO ${t}(${wcols.join(',')}) VALUES(${wcols.map(() => '?').join(',')})
                       ON CONFLICT(id) DO UPDATE SET ${sets}
                       WHERE excluded.updated_at > ${t}.updated_at`,
-                args: cols.map(c => row[c] === undefined ? null : row[c])
+                args: wcols.map(c => row[c] === undefined ? null : row[c])
             });
         }
         if (writes.length) await batch(writes);
