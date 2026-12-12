@@ -1638,7 +1638,7 @@
         const topName = top ? top.member.name : '—';
         $('#hud-sub').textContent = `Primeiro do ranking: ${topName}`;
         const famName = state.currentFamily && state.currentFamily.name;
-        $('#hud-title').textContent = famName ? `Família ${famName} hoje` : 'Família hoje';
+        $('#hud-title').textContent = famName ? `${famName} hoje` : 'Família hoje';
     }
 
     function renderDonut(cats, total) {
