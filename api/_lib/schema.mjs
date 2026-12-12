@@ -90,6 +90,7 @@ CREATE TABLE IF NOT EXISTS members (
     login_enabled     INTEGER NOT NULL DEFAULT 1,
     allowance_amount  REAL,
     allowance_day     INTEGER,
+    default_split_percent REAL, -- % padrao ao dividir despesa por percentual
     created_at        INTEGER NOT NULL,
     updated_at        INTEGER NOT NULL,
     deleted_at        INTEGER,
@@ -462,6 +463,7 @@ CREATE INDEX IF NOT EXISTS idx_pbitems_budget ON personal_budget_items(budget_id
 export const SYNC_TABLES = {
     members: [
         'id','family_id','name','icon','color','avatar','kind','login_enabled','allowance_amount','allowance_day',
+        'default_split_percent',
         'created_at','updated_at','deleted_at'
     ],
     bank_accounts: [
@@ -560,6 +562,7 @@ export const SCHEMA_ALTERS = [
     { table: 'members',      column: 'allowance_amount',    ddl: 'REAL' },
     { table: 'members',      column: 'allowance_day',       ddl: 'INTEGER' },
     { table: 'members',      column: 'avatar',              ddl: 'TEXT' },
+    { table: 'members',      column: 'default_split_percent', ddl: 'REAL' },
     // Hora (do servidor) em que a linha foi gravada aqui. O pull filtra por ela, e nao por
     // updated_at (relogio do aparelho), para nao perder linhas que chegam atrasadas.
     ...Object.keys(SYNC_TABLES).map(table => ({ table, column: 'synced_at', ddl: 'INTEGER' }))

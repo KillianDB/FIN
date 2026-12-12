@@ -1301,6 +1301,39 @@ textarea:focus, .text-input:focus { border-color: var(--primary-2); }
 }
 .split-total { padding: 6px 4px; font-size: 13px; }
 
+/* ======= DEFAULT FAMILY SPLIT (tela Famílias) ======= */
+.family-split-list {
+    margin: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    overflow: hidden;
+    background: var(--card, transparent);
+}
+.family-split-row {
+    display: grid;
+    grid-template-columns: 36px 1fr 96px;
+    gap: 10px;
+    align-items: center;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+}
+.family-split-row:last-child { border-bottom: none; }
+.family-split-row .cat-icon { width: 32px; height: 32px; }
+.family-split-row .name { font-size: 14px; font-weight: 500; }
+.family-split-pct {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.family-split-pct .text-input {
+    text-align: right;
+    padding: 8px 10px;
+}
+.family-split-pct .unit {
+    color: var(--text-dim);
+    font-size: 13px;
+}
+
 /* ======= TOAST ======= */
 .toast {
     position: fixed;

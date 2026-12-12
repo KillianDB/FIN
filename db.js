@@ -73,6 +73,7 @@
             login_enabled     INTEGER NOT NULL DEFAULT 1,
             allowance_amount  REAL,
             allowance_day     INTEGER,
+            default_split_percent REAL,
             created_at        INTEGER NOT NULL,
             updated_at        INTEGER NOT NULL,
             deleted_at        INTEGER
@@ -382,6 +383,7 @@
     const SYNC_TABLES = {
         members: [
             'id','family_id','name','icon','color','avatar','kind','login_enabled','allowance_amount','allowance_day',
+            'default_split_percent',
             'created_at','updated_at','deleted_at'
         ],
         bank_accounts: [
@@ -476,7 +478,8 @@
             ['login_enabled', 'INTEGER NOT NULL DEFAULT 1'],
             ['allowance_amount', 'REAL'],
             ['allowance_day', 'INTEGER'],
-            ['avatar', 'TEXT']
+            ['avatar', 'TEXT'],
+            ['default_split_percent', 'REAL']
         ]
     };
 
@@ -936,19 +939,21 @@
     function membersList() {
         return rows(`SELECT * FROM members WHERE deleted_at IS NULL ORDER BY created_at ASC`);
     }
-    async function memberCreate({ name, icon, color, avatar, kind, loginEnabled, allowanceAmount, allowanceDay }) {
+    async function memberCreate({ name, icon, color, avatar, kind, loginEnabled, allowanceAmount, allowanceDay, defaultSplitPercent }) {
         const id = uid(); const ts = nowMs();
         const k = normalizeMemberKind(kind);
         const memberColor = color || '#78d68c';
         const av = normalizeAvatar(avatar);
+        const splitPct = defaultSplitPercent != null && defaultSplitPercent !== '' ? Number(defaultSplitPercent) : null;
         run(
-            `INSERT INTO members(id,family_id,name,icon,color,avatar,kind,login_enabled,allowance_amount,allowance_day,created_at,updated_at)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+            `INSERT INTO members(id,family_id,name,icon,color,avatar,kind,login_enabled,allowance_amount,allowance_day,default_split_percent,created_at,updated_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
             [
                 id, fid(), name, icon || 'user', memberColor, av, k,
                 loginEnabled === 0 || loginEnabled === false ? 0 : 1,
                 allowanceAmount != null && allowanceAmount !== '' ? Number(allowanceAmount) : null,
                 allowanceDay != null && allowanceDay !== '' ? Number(allowanceDay) : null,
+                splitPct,
                 ts, ts
             ]
         );
@@ -962,7 +967,7 @@
         await persist();
         return one(`SELECT * FROM members WHERE id=?`, [id]);
     }
-    async function memberUpdate(id, { name, icon, color, avatar, kind, loginEnabled, allowanceAmount, allowanceDay }) {
+    async function memberUpdate(id, { name, icon, color, avatar, kind, loginEnabled, allowanceAmount, allowanceDay, defaultSplitPercent }) {
         const cur = one(`SELECT * FROM members WHERE id=?`, [id]);
         const k = kind != null ? normalizeMemberKind(kind) : (cur && cur.kind) || 'adult';
         const login = loginEnabled === undefined
@@ -974,11 +979,27 @@
         const allowDay = allowanceDay === undefined
             ? (cur && cur.allowance_day)
             : (allowanceDay != null && allowanceDay !== '' ? Number(allowanceDay) : null);
+        const splitPct = defaultSplitPercent === undefined
+            ? (cur && cur.default_split_percent)
+            : (defaultSplitPercent != null && defaultSplitPercent !== '' ? Number(defaultSplitPercent) : null);
         const av = avatar === undefined ? (cur && cur.avatar) : normalizeAvatar(avatar);
         run(
-            `UPDATE members SET name=?, icon=?, color=?, avatar=?, kind=?, login_enabled=?, allowance_amount=?, allowance_day=?, updated_at=? WHERE id=?`,
-            [name, icon || 'user', color || '#78d68c', av, k, login, allowAmt, allowDay, nowMs(), id]
+            `UPDATE members SET name=?, icon=?, color=?, avatar=?, kind=?, login_enabled=?, allowance_amount=?, allowance_day=?, default_split_percent=?, updated_at=? WHERE id=?`,
+            [name, icon || 'user', color || '#78d68c', av, k, login, allowAmt, allowDay, splitPct, nowMs(), id]
         );
+        await persist();
+    }
+    /** Atualiza so os percentuais padrao de divisao (um persist). items: [{id, percent}] */
+    async function membersUpdateDefaultSplits(items) {
+        const ts = nowMs();
+        for (const it of (items || [])) {
+            if (!it || !it.id) continue;
+            const pct = it.percent != null && it.percent !== '' ? Number(it.percent) : null;
+            run(
+                `UPDATE members SET default_split_percent=?, updated_at=? WHERE id=? AND deleted_at IS NULL`,
+                [pct, ts, it.id]
+            );
+        }
         await persist();
     }
     function normalizeMemberKind(kind) {
@@ -3264,7 +3285,10 @@
         // settings
         getAppSetting, setAppSetting,
         // entidades
-        members:    { list: membersList, create: memberCreate, update: memberUpdate, remove: memberDelete },
+        members:    {
+            list: membersList, create: memberCreate, update: memberUpdate, remove: memberDelete,
+            updateDefaultSplits: membersUpdateDefaultSplits
+        },
         accounts:   {
             list: accountsList, get: accountGet, create: accountCreate, update: accountUpdate,
             remove: accountDelete, forMember: accountsForMember, assetsOf: assetsForAccount,

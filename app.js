@@ -1339,6 +1339,96 @@
                 await renderFamiliesScreen();
             } catch (e) { toast(e.message || e); }
         });
+        const saveSplitBtn = $('#btn-save-split-defaults');
+        if (saveSplitBtn) saveSplitBtn.addEventListener('click', saveFamilySplitDefaults);
+    }
+
+    /** Percentual padrao do membro; se nao cadastrado, divide igual. */
+    function memberDefaultSplitPercent(m, memberCount) {
+        if (m && m.default_split_percent != null && m.default_split_percent !== '') {
+            return Number(m.default_split_percent);
+        }
+        return round2(100 / Math.max(1, memberCount || 1));
+    }
+
+    function familySplitDefaultsSum() {
+        const inputs = $$('#family-split-defaults-list input[data-member-id]');
+        return inputs.reduce((s, inp) => s + (parseFloat(inp.value) || 0), 0);
+    }
+
+    function updateFamilySplitDefaultsTotal() {
+        const tot = $('#family-split-defaults-total');
+        if (!tot) return;
+        const members = FinDB.members.list();
+        if (members.length < 2) { tot.textContent = ''; return; }
+        const sum = familySplitDefaultsSum();
+        const ok = Math.abs(sum - 100) < 0.5;
+        tot.innerHTML = `Soma: <strong style="color:${ok ? 'var(--primary-2)' : 'var(--warn)'}">${sum.toFixed(2)}%</strong> (precisa ser 100%)`;
+    }
+
+    function renderFamilySplitDefaults() {
+        const panel = $('#family-split-defaults');
+        const list = $('#family-split-defaults-list');
+        if (!panel || !list) return;
+        const members = FinDB.members.list();
+        if (members.length < 2) {
+            panel.hidden = true;
+            list.innerHTML = '';
+            return;
+        }
+        panel.hidden = false;
+        const n = members.length;
+        const anyConfigured = members.some(m => m.default_split_percent != null && m.default_split_percent !== '');
+        list.innerHTML = '';
+        for (const m of members) {
+            const pct = anyConfigured
+                ? (m.default_split_percent != null && m.default_split_percent !== '' ? Number(m.default_split_percent) : '')
+                : memberDefaultSplitPercent(m, n);
+            const row = document.createElement('div');
+            row.className = 'family-split-row';
+            row.innerHTML = `
+                ${memberAvatarHTML(m, 18, { sm: true })}
+                <div class="name">${escapeHTML(m.name)}</div>
+                <div class="family-split-pct">
+                    <input type="number" min="0" max="100" step="0.01" class="text-input flat"
+                           data-member-id="${m.id}" inputmode="decimal"
+                           aria-label="Percentual de ${escapeHTML(m.name)}"
+                           value="${pct === '' ? '' : pct}" />
+                    <span class="unit">%</span>
+                </div>`;
+            const inp = row.querySelector('input');
+            inp.addEventListener('input', updateFamilySplitDefaultsTotal);
+            list.appendChild(row);
+        }
+        updateFamilySplitDefaultsTotal();
+    }
+
+    async function saveFamilySplitDefaults() {
+        const members = FinDB.members.list();
+        if (members.length < 2) { toast('Cadastre pelo menos 2 membros.'); return; }
+        const inputs = $$('#family-split-defaults-list input[data-member-id]');
+        const items = [];
+        for (const inp of inputs) {
+            const raw = String(inp.value || '').trim();
+            if (raw === '') { toast('Informe o percentual de cada membro.'); return; }
+            const percent = Number(raw);
+            if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+                toast('Percentuais devem ficar entre 0 e 100.');
+                return;
+            }
+            items.push({ id: inp.dataset.memberId, percent });
+        }
+        const sum = items.reduce((s, x) => s + x.percent, 0);
+        if (Math.abs(sum - 100) > 0.5) {
+            toast('A soma dos percentuais deve ser 100%.');
+            return;
+        }
+        try {
+            await FinDB.members.updateDefaultSplits(items);
+            toast('Divisão padrão salva.');
+            renderFamilySplitDefaults();
+            try { await FinDB.sync.push(); } catch (e) { console.warn(e); }
+        } catch (e) { toast(e.message || e); }
     }
 
     function renderAll() {
@@ -2792,13 +2882,15 @@
         const members = FinDB.members.list();
         if (!members.length) { toast('Cadastre membros antes.'); return; }
 
-        // se vazio, popula com todos os membros
+        // se vazio, popula com todos os membros (usa % padrao da familia quando existir)
         if (!f.splits.length || f.splits.length !== members.length) {
             const prev = indexBy(f.splits, 'memberId');
             f.splits = members.map(m => ({
                 memberId: m.id,
                 share: prev[m.id] ? prev[m.id].share : 0,
-                percent: prev[m.id] && prev[m.id].percent != null ? prev[m.id].percent : round2(100 / members.length),
+                percent: prev[m.id] && prev[m.id].percent != null
+                    ? prev[m.id].percent
+                    : memberDefaultSplitPercent(m, members.length),
                 checked: prev[m.id] ? prev[m.id].checked : (f.splitMode !== 'none')
             }));
         }
@@ -3977,6 +4069,7 @@
         if (!fams.length) {
             list.innerHTML = '<div class="muted" style="text-align:center;padding:24px;">Nenhuma família. Crie a primeira no botão +.</div>';
             await renderFamilyManageScreen(null);
+            renderFamilySplitDefaults();
             return;
         }
         for (const f of fams) {
@@ -4023,6 +4116,7 @@
             list.appendChild(row);
         }
         await renderFamilyManageScreen(cur);
+        renderFamilySplitDefaults();
     }
 
     let _editingFamilyId = null;
@@ -4357,8 +4451,12 @@
                 state.txForm.splits.forEach(s => s.checked = true);
             } else {
                 state.txForm.splits.forEach(s => s.checked = true);
-                const eq = round2(100 / Math.max(1, state.txForm.splits.length));
-                state.txForm.splits.forEach(s => s.percent = eq);
+                const members = FinDB.members.list();
+                const byId = indexBy(members, 'id');
+                const n = Math.max(1, state.txForm.splits.length);
+                state.txForm.splits.forEach(s => {
+                    s.percent = memberDefaultSplitPercent(byId[s.memberId], n);
+                });
             }
             renderSplitList();
         }));
