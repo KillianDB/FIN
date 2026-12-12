@@ -3624,16 +3624,19 @@
         toSel.innerHTML = opts;
         toSel.value = accounts[1].id;
         $('#transfer-amount').value = '';
+        $('#transfer-date').value = isoDate(new Date());
         openSheet('sheet-transfer');
     }
     async function saveTransfer() {
         const from = $('#transfer-from').value;
         const to = $('#transfer-to').value;
         const amount = parseFloat($('#transfer-amount').value || '0');
+        const date = ($('#transfer-date').value || '').trim();
         if (!from || !to || from === to) { toast('Selecione duas contas distintas.'); return; }
         if (!amount || amount <= 0) { toast('Valor inválido.'); return; }
+        if (!date) { toast('Informe a data de efetivação.'); return; }
         try {
-            await FinDB.transfers.create({ fromAccountId: from, toAccountId: to, amount, date: isoDate(new Date()) });
+            await FinDB.transfers.create({ fromAccountId: from, toAccountId: to, amount, date });
             toast('Transferência criada.');
             closeSheet('sheet-transfer');
             renderAccounts();
