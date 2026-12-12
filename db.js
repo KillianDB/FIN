@@ -581,6 +581,9 @@
     let _db = null;
     let _currentFamilyId = null;
     let _currentUserId = null; // usuario logado (filtra dados pessoais no sync)
+    // Perfil (adolescente/crianca) cujas contas, lancamentos e transferencias sao os
+    // unicos visiveis nas listagens. null = adulto, ve tudo da familia.
+    let _viewerMemberId = null;
     const PRIVATE_TABLES = new Set(['personal_budgets', 'personal_budget_items']);
     let _seedDefaults = false; // marcado quando uma familia foi criada local-mente sem dados ainda
 
@@ -982,8 +985,9 @@
             `SELECT a.*, m.name AS member_name, m.color AS member_color, m.icon AS member_icon
                FROM bank_accounts a
           LEFT JOIN members m ON m.id = a.member_id AND m.deleted_at IS NULL
-              WHERE a.deleted_at IS NULL
-           ORDER BY m.name ASC, a.created_at ASC`
+              WHERE a.deleted_at IS NULL${_viewerMemberId ? ' AND a.member_id = ?' : ''}
+           ORDER BY m.name ASC, a.created_at ASC`,
+            _viewerMemberId ? [_viewerMemberId] : []
         );
     }
     function accountGet(id) {
@@ -1197,8 +1201,13 @@
         );
         return tx;
     }
-    function txList(filters) {
+    function scopedFilters(filters) {
         const f = filters || {};
+        return _viewerMemberId && !f.unscoped ? { ...f, memberId: _viewerMemberId } : f;
+    }
+
+    function txList(filters) {
+        const f = scopedFilters(filters);
         const where = ['t.deleted_at IS NULL'];
         const params = [];
         if (f.type)        { where.push('t.type = ?');        params.push(f.type); }
@@ -1216,7 +1225,7 @@
     }
 
     function txAggregateByCategory(filters) {
-        const f = filters || {};
+        const f = scopedFilters(filters);
         const where = ['t.deleted_at IS NULL', 't.category_id IS NOT NULL'];
         const params = [];
         if (f.type)        { where.push('t.type = ?');        params.push(f.type); }
@@ -1239,7 +1248,7 @@
     }
 
     function txTotal(filters) {
-        const f = filters || {};
+        const f = scopedFilters(filters);
         const where = ['t.deleted_at IS NULL'];
         const params = [];
         if (f.type)        { where.push('t.type = ?');        params.push(f.type); }
@@ -1748,8 +1757,9 @@
           LEFT JOIN bank_accounts at ON at.id = tr.to_account_id
           LEFT JOIN members mf ON mf.id = tr.from_member_id
           LEFT JOIN members mt ON mt.id = tr.to_member_id
-              WHERE tr.deleted_at IS NULL
-           ORDER BY tr.date DESC, tr.created_at DESC`
+              WHERE tr.deleted_at IS NULL${_viewerMemberId ? ' AND (tr.from_member_id = ? OR tr.to_member_id = ?)' : ''}
+           ORDER BY tr.date DESC, tr.created_at DESC`,
+            _viewerMemberId ? [_viewerMemberId, _viewerMemberId] : []
         );
     }
     async function transferCreate({ fromId, toId, fromAccountId, toAccountId, amount, date, comment }) {
@@ -2581,6 +2591,7 @@
     const PB_MAX_CATCHUP_MONTHS = 12;
 
     function setCurrentUser(userId) { _currentUserId = userId || null; }
+    function setViewerScope(memberId) { _viewerMemberId = memberId || null; }
 
     function _pad2(n) { return String(n).padStart(2, '0'); }
     function pbMonthKey(date) {
@@ -2745,7 +2756,7 @@
         const { from, to } = pbMonthBounds(m);
         const memberId = budget.member_id;
         const spentBy = {};
-        for (const r of txAggregateByCategory({ type: 'expense', from, to, memberId })) {
+        for (const r of txAggregateByCategory({ type: 'expense', from, to, memberId, unscoped: true })) {
             spentBy[r.category_id] = Number(r.total) || 0;
         }
         const income = Number(budget.monthly_income) || 0;
@@ -2772,7 +2783,7 @@
             freePercent: _round2(100 - totalPercent),
             plannedTotal: _round2(lines.reduce((s, l) => s + l.limit, 0)),
             spentTotal: _round2(lines.reduce((s, l) => s + l.spent, 0)),
-            hasSpending: txTotal({ type: 'expense', from, to, memberId }) > 0,
+            hasSpending: txTotal({ type: 'expense', from, to, memberId, unscoped: true }) > 0,
             withinBudget: lines.length > 0 && lines.every(l => l.status !== 'over')
         };
     }
@@ -2890,6 +2901,7 @@
         },
         // orcamento pessoal (privado por usuario, ou compartilhado com a familia)
         setCurrentUser,
+        setViewerScope,
         personalBudget: {
             REWARD_COINS: PB_REWARD_COINS,
             monthKey: pbMonthKey, shiftMonth: pbShiftMonth,

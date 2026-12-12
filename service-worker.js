@@ -2,7 +2,7 @@
  * Cache-first para o shell estatico e para o sql.js (servido em /vendor).
  * Network-only para /api/* (auth/sync/familias precisam ser sempre frescos).
  */
-const CACHE = 'fin-v21';
+const CACHE = 'fin-v22';
 const SQLJS_BASE = './vendor/sql.js-1.10.3/';
 
 const SHELL = [

@@ -1237,12 +1237,14 @@
 
         const memList = $('#family-members-list');
         memList.innerHTML = '';
+        const profiles = indexBy(FinDB.members.list(), 'id');
         for (const m of data.members) {
             const isMe = state.user && m.user_id === state.user.id;
             const row = document.createElement('div');
             row.className = 'family-row';
             row.innerHTML = `
-                <div>
+                ${memberAvatarHTML(profiles[m.member_id] || null, 22)}
+                <div class="family-row-info">
                     <div class="name">${escapeHTML(m.display_name || m.email)}${isMe ? '<span class="row-badge">Você</span>' : ''}<span class="row-badge ${m.role==='owner'?'':'warn'}">${m.role}</span></div>
                     <div class="row-meta">${escapeHTML(m.email)}</div>
                 </div>
@@ -1361,6 +1363,18 @@
         const mid = state.currentFamily && state.currentFamily.member_id;
         if (!mid) return null;
         return FinDB.members.list().find(m => m.id === mid) || null;
+    }
+
+    // Adolescentes e criancas so enxergam as proprias contas e lancamentos; adultos veem tudo da familia.
+    function restrictedViewerId() {
+        const me = getMyMember();
+        return me && (me.kind === 'teen' || me.kind === 'child') ? me.id : null;
+    }
+    function applyViewerScope() {
+        const id = restrictedViewerId();
+        FinDB.setViewerScope(id);
+        if (id) state.accountFilterId = id;
+        return id;
     }
 
     function setMyMemberId(memberId) {
@@ -1552,6 +1566,7 @@
 
     // ============== HOME ==============
     function renderHome() {
+        applyViewerScope();
         $$('#screen-home .tab').forEach(b => b.classList.toggle('active', b.dataset.tab === state.homeTab));
         $$('#screen-home .period').forEach(b => b.classList.toggle('active', b.dataset.period === state.period));
 
@@ -2947,15 +2962,16 @@
         if (!members.length) {
             list.innerHTML = `<div class="muted" style="padding:12px">Nenhum membro ainda.</div>`;
         }
+        const viewerId = restrictedViewerId();
         for (const m of members) {
             const row = document.createElement('div');
             row.className = 'picker-row';
-            const bal = FinDB.tx.balance(m.id, {});
+            const showBalance = !viewerId || m.id === viewerId;
             row.innerHTML = `
                 ${memberAvatarHTML(m, 18, { sm: true })}
                 <div>
                     <div class="name">${escapeHTML(m.name)} <span class="kind-badge">${kindLabel(m.kind || 'adult')}</span></div>
-                    <div class="meta">${fmtBRL(bal)}</div>
+                    ${showBalance ? `<div class="meta">${fmtBRL(FinDB.tx.balance(m.id, {}))}</div>` : ''}
                 </div>
                 <div></div>`;
             row.addEventListener('click', () => {
@@ -3414,20 +3430,24 @@
     function openHomeAccountPicker() {
         const list = $('#account-picker-list');
         list.innerHTML = '';
+        const viewerId = applyViewerScope();
         _pendingAccountId = state.accountFilterId;
+        const members = FinDB.members.list().filter(m => !viewerId || m.id === viewerId);
 
-        const totalAmount = FinDB.members.list().reduce((s, m) => s + FinDB.tx.balance(m.id, {}), 0);
-        const totalRow = document.createElement('div');
-        totalRow.className = 'picker-row' + (_pendingAccountId === 'total' ? ' selected' : '');
-        totalRow.dataset.pickId = 'total';
-        totalRow.innerHTML = `
-            <span class="radio-dot"></span>
-            <span class="cat-icon sm" style="background:var(--muted-icon);color:#fff">${iconHTML('wallet', 18)}</span>
-            <div><div class="name">Total</div></div>
-            <div class="amount">${fmtBRL(totalAmount)}</div>`;
-        list.appendChild(totalRow);
+        if (!viewerId) {
+            const totalAmount = members.reduce((s, m) => s + FinDB.tx.balance(m.id, {}), 0);
+            const totalRow = document.createElement('div');
+            totalRow.className = 'picker-row' + (_pendingAccountId === 'total' ? ' selected' : '');
+            totalRow.dataset.pickId = 'total';
+            totalRow.innerHTML = `
+                <span class="radio-dot"></span>
+                <span class="cat-icon sm" style="background:var(--muted-icon);color:#fff">${iconHTML('wallet', 18)}</span>
+                <div><div class="name">Total</div></div>
+                <div class="amount">${fmtBRL(totalAmount)}</div>`;
+            list.appendChild(totalRow);
+        }
 
-        for (const m of FinDB.members.list()) {
+        for (const m of members) {
             const row = document.createElement('div');
             const bal = FinDB.tx.balance(m.id, {});
             row.className = 'picker-row' + (_pendingAccountId === m.id ? ' selected' : '');
