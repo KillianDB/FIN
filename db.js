@@ -84,6 +84,9 @@
             name                  TEXT NOT NULL,
             icon                  TEXT,
             color                 TEXT,
+            kind                  TEXT NOT NULL DEFAULT 'bank',
+            parent_account_id     TEXT,
+            asset_type            TEXT,
             initial_balance       REAL,
             initial_balance_date  TEXT,
             created_at            INTEGER NOT NULL,
@@ -383,6 +386,7 @@
         ],
         bank_accounts: [
             'id','family_id','member_id','name','icon','color',
+            'kind','parent_account_id','asset_type',
             'initial_balance','initial_balance_date',
             'created_at','updated_at','deleted_at'
         ],
@@ -462,7 +466,10 @@
         ],
         bank_accounts: [
             ['initial_balance', 'REAL'],
-            ['initial_balance_date', 'TEXT']
+            ['initial_balance_date', 'TEXT'],
+            ['kind', "TEXT NOT NULL DEFAULT 'bank'"],
+            ['parent_account_id', 'TEXT'],
+            ['asset_type', 'TEXT']
         ],
         members: [
             ['kind', "TEXT NOT NULL DEFAULT 'adult'"],
@@ -515,14 +522,24 @@
         { name: 'Pet',                  icon: 'paw',      color: '#ef5350' },
         { name: 'Contas',               icon: 'bolt',     color: '#6c8eef' },
         { name: 'Assinaturas',          icon: 'tv',       color: '#9aa3b5' },
-        { name: 'Viagem',               icon: 'plane',    color: '#85c1ff' }
+        { name: 'Viagem',               icon: 'plane',    color: '#85c1ff' },
+        { name: 'Investimentos',        icon: 'chart',    color: '#78d68c' }
     ];
     const DEFAULT_INCOME_CATEGORIES = [
-        { name: 'Salário',  icon: 'wallet',  color: '#3d5afe' },
-        { name: 'Presente', icon: 'gift',    color: '#ec4899' },
-        { name: 'Juros',    icon: 'bank',    color: '#78d68c' },
-        { name: 'Outros',   icon: 'tag',     color: '#78d68c' }
+        { name: 'Salário',         icon: 'wallet',  color: '#3d5afe' },
+        { name: 'Presente',        icon: 'gift',    color: '#ec4899' },
+        { name: 'Juros',           icon: 'bank',    color: '#78d68c' },
+        { name: 'Investimentos',   icon: 'chart',   color: '#78d68c' },
+        { name: 'Outros',          icon: 'tag',     color: '#78d68c' }
     ];
+
+    const ASSET_TYPES = {
+        piggy:  { label: 'Cofrinho', icon: 'piggy',  color: '#ec4899' },
+        stocks: { label: 'Ações',    icon: 'chart',  color: '#3d5afe' },
+        funds:  { label: 'Fundos',   icon: 'bank',   color: '#78d68c' },
+        crypto: { label: 'Cripto',   icon: 'coin',   color: '#ffad60' },
+        other:  { label: 'Outro',    icon: 'wallet', color: '#9aa3b5' }
+    };
 
     /** Ícones preferidos por nome de categoria (sem acento, minúsculo). */
     const CATEGORY_ICON_BY_NAME = {
@@ -549,7 +566,7 @@
         beleza: 'scissors', cabelo: 'scissors', salao: 'brush', manicure: 'brush', cosmetico: 'brush',
         presente: 'gift', presentes: 'gift', aniversario: 'gift', natal: 'gift',
         salario: 'wallet', freelance: 'work', renda: 'wallet', mesada: 'coin', bonus: 'coin',
-        juros: 'bank', rendimento: 'bank', investimento: 'chart', poupanca: 'piggy',
+        juros: 'bank', rendimento: 'bank', investimento: 'chart', investimentos: 'chart', poupanca: 'piggy',
         tecnologia: 'device', eletronico: 'device', computador: 'device', software: 'device',
         lavanderia: 'washer', limpeza: 'washer',
         doacao: 'heart', caridade: 'heart',
@@ -674,17 +691,19 @@
         // Garante que o schema mais novo esta aplicado mesmo em DBs antigos.
         // Ordem: CREATE IF NOT EXISTS -> ALTER colunas -> indices que dependem delas.
         _db.run(SCHEMA_SQL);
+        _currentFamilyId = serverId; // backfills (fid) precisam da familia ja definida
         ensureSchemaColumns();
         ensurePostIndexes();
         backfillMemberKinds();
         const bankBackfilled = backfillBankAccounts();
         const iconsBackfilled = backfillCategoryIcons();
         const transferTxBackfilled = backfillTransferTransactions();
+        const investCatsBackfilled = backfillInvestimentosCategories();
         await setCurrentFamilyId(serverId);
         await upsertFamily({ id: serverId, name: (opts && opts.name) || 'Familia', role: opts && opts.role });
         // Banco novo neste aparelho: tudo o que existe vira do pull, so precisa subir o que for criado daqui em diante.
         if (_seedDefaults) await setLastPushedAt(serverId, openedAt - PUSH_OVERLAP_MS);
-        if (bankBackfilled || iconsBackfilled || transferTxBackfilled) await persist();
+        if (bankBackfilled || iconsBackfilled || transferTxBackfilled || investCatsBackfilled) await persist();
         return { seedDefaults: _seedDefaults };
     }
 
@@ -824,6 +843,23 @@
             }
         }
         return changed;
+    }
+
+    /** Garante Investimentos em familias que ja tinham categorias. */
+    function backfillInvestimentosCategories() {
+        if (!_db) return false;
+        const r = one(`SELECT COUNT(1) AS c FROM categories WHERE deleted_at IS NULL`);
+        if (!r || !r.c) return false;
+        const before = one(
+            `SELECT COUNT(1) AS c FROM categories
+              WHERE deleted_at IS NULL AND lower(name)=lower('Investimentos')`
+        );
+        ensureInvestimentosCategories();
+        const after = one(
+            `SELECT COUNT(1) AS c FROM categories
+              WHERE deleted_at IS NULL AND lower(name)=lower('Investimentos')`
+        );
+        return ((after && after.c) || 0) > ((before && before.c) || 0);
     }
 
     /** Aplica categorias padrao se a familia for nova e o pull nao trouxe nada. */
@@ -983,30 +1019,74 @@
         await persist();
     }
 
-    // ---- Bank accounts (contas bancarias vinculadas a membros) ----
-    function accountsList() {
+    // ---- Bank accounts (contas bancarias + ativos vinculados) ----
+    function isAssetAccount(acc) {
+        return !!(acc && String(acc.kind || 'bank') === 'asset');
+    }
+    function normalizeAccountKind(kind) {
+        return String(kind || 'bank') === 'asset' ? 'asset' : 'bank';
+    }
+    function normalizeAssetType(assetType) {
+        const k = String(assetType || 'other');
+        return ASSET_TYPES[k] ? k : 'other';
+    }
+    function accountsList(filters) {
+        const f = filters || {};
+        const where = ['a.deleted_at IS NULL'];
+        const params = [];
+        if (_viewerMemberId) { where.push('a.member_id = ?'); params.push(_viewerMemberId); }
+        if (f.kind === 'bank' || f.kind === 'asset') {
+            where.push(`COALESCE(a.kind, 'bank') = ?`);
+            params.push(f.kind);
+        }
+        if (f.parentAccountId) {
+            where.push('a.parent_account_id = ?');
+            params.push(f.parentAccountId);
+        }
+        if (f.banksOnly) {
+            where.push(`COALESCE(a.kind, 'bank') = 'bank'`);
+        }
         return rows(
-            `SELECT a.*, m.name AS member_name, m.color AS member_color, m.icon AS member_icon
+            `SELECT a.*, m.name AS member_name, m.color AS member_color, m.icon AS member_icon,
+                    p.name AS parent_name
                FROM bank_accounts a
           LEFT JOIN members m ON m.id = a.member_id AND m.deleted_at IS NULL
-              WHERE a.deleted_at IS NULL${_viewerMemberId ? ' AND a.member_id = ?' : ''}
-           ORDER BY m.name ASC, a.created_at ASC`,
-            _viewerMemberId ? [_viewerMemberId] : []
+          LEFT JOIN bank_accounts p ON p.id = a.parent_account_id AND p.deleted_at IS NULL
+              WHERE ${where.join(' AND ')}
+           ORDER BY m.name ASC,
+                    CASE WHEN COALESCE(a.kind, 'bank') = 'asset' THEN 1 ELSE 0 END ASC,
+                    COALESCE(a.parent_account_id, a.id) ASC,
+                    a.created_at ASC`,
+            params
         );
     }
     function accountGet(id) {
         return one(
-            `SELECT a.*, m.name AS member_name
+            `SELECT a.*, m.name AS member_name, p.name AS parent_name
                FROM bank_accounts a
           LEFT JOIN members m ON m.id = a.member_id AND m.deleted_at IS NULL
+          LEFT JOIN bank_accounts p ON p.id = a.parent_account_id AND p.deleted_at IS NULL
               WHERE a.id=?`,
             [id]
         );
     }
     function accountsForMember(memberId) {
         return rows(
-            `SELECT * FROM bank_accounts WHERE deleted_at IS NULL AND member_id=? ORDER BY created_at ASC`,
+            `SELECT * FROM bank_accounts WHERE deleted_at IS NULL AND member_id=?
+              ORDER BY CASE WHEN COALESCE(kind, 'bank') = 'asset' THEN 1 ELSE 0 END ASC, created_at ASC`,
             [memberId]
+        );
+    }
+    function assetsForAccount(parentAccountId) {
+        return rows(
+            `SELECT a.*, m.name AS member_name
+               FROM bank_accounts a
+          LEFT JOIN members m ON m.id = a.member_id AND m.deleted_at IS NULL
+              WHERE a.deleted_at IS NULL
+                AND COALESCE(a.kind, 'bank') = 'asset'
+                AND a.parent_account_id = ?
+           ORDER BY a.created_at ASC`,
+            [parentAccountId]
         );
     }
     function normalizeInitialBalance(amount, date) {
@@ -1022,43 +1102,100 @@
         return { amount: n, date: d };
     }
 
-    async function accountCreate({ name, memberId, icon, color, initialBalance, initialBalanceDate }) {
-        if (!memberId) throw new Error('Selecione o titular (membro da familia).');
-        const mem = one(`SELECT id FROM members WHERE id=? AND deleted_at IS NULL`, [memberId]);
+    async function accountCreate({ name, memberId, icon, color, initialBalance, initialBalanceDate,
+                                   kind, parentAccountId, assetType }) {
+        const accKind = normalizeAccountKind(kind);
+        let mid = memberId || null;
+        let parentId = null;
+        let aType = null;
+        if (accKind === 'asset') {
+            if (!parentAccountId) throw new Error('Selecione a conta bancaria do ativo.');
+            const parent = one(
+                `SELECT id, member_id, kind FROM bank_accounts WHERE id=? AND deleted_at IS NULL`,
+                [parentAccountId]
+            );
+            if (!parent) throw new Error('Conta bancaria nao encontrada.');
+            if (normalizeAccountKind(parent.kind) === 'asset') {
+                throw new Error('Ativo deve ficar dentro de uma conta bancaria.');
+            }
+            parentId = parent.id;
+            mid = parent.member_id;
+            aType = normalizeAssetType(assetType);
+        } else if (!mid) {
+            throw new Error('Selecione o titular (membro da familia).');
+        }
+        const mem = one(`SELECT id FROM members WHERE id=? AND deleted_at IS NULL`, [mid]);
         if (!mem) throw new Error('Membro nao encontrado.');
         const n = (name || '').trim();
-        if (!n) throw new Error('Informe o nome da conta.');
+        if (!n) throw new Error(accKind === 'asset' ? 'Informe o nome do ativo.' : 'Informe o nome da conta.');
         const opening = normalizeInitialBalance(initialBalance, initialBalanceDate);
+        const defaults = aType && ASSET_TYPES[aType] ? ASSET_TYPES[aType] : null;
         const id = uid(); const ts = nowMs();
         run(
             `INSERT INTO bank_accounts(
-                id,family_id,member_id,name,icon,color,initial_balance,initial_balance_date,created_at,updated_at
-             ) VALUES (?,?,?,?,?,?,?,?,?,?)`,
-            [id, fid(), memberId, n, icon || 'bank', color || '#78d68c', opening.amount, opening.date, ts, ts]
+                id,family_id,member_id,name,icon,color,kind,parent_account_id,asset_type,
+                initial_balance,initial_balance_date,created_at,updated_at
+             ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            [
+                id, fid(), mid, n,
+                icon || (defaults && defaults.icon) || (accKind === 'asset' ? 'piggy' : 'bank'),
+                color || (defaults && defaults.color) || '#78d68c',
+                accKind, parentId, aType,
+                opening.amount, opening.date, ts, ts
+            ]
         );
         await persist();
         return accountGet(id);
     }
-    async function accountUpdate(id, { name, memberId, icon, color, initialBalance, initialBalanceDate }) {
+    async function accountUpdate(id, { name, memberId, icon, color, initialBalance, initialBalanceDate,
+                                       parentAccountId, assetType }) {
         const cur = accountGet(id);
         if (!cur || cur.deleted_at) throw new Error('Conta nao encontrada.');
-        const mid = memberId || cur.member_id;
+        const accKind = normalizeAccountKind(cur.kind);
+        let mid = memberId || cur.member_id;
+        let parentId = cur.parent_account_id || null;
+        let aType = cur.asset_type || null;
+        if (accKind === 'asset') {
+            const nextParent = parentAccountId !== undefined ? parentAccountId : cur.parent_account_id;
+            if (!nextParent) throw new Error('Selecione a conta bancaria do ativo.');
+            const parent = one(
+                `SELECT id, member_id, kind FROM bank_accounts WHERE id=? AND deleted_at IS NULL`,
+                [nextParent]
+            );
+            if (!parent) throw new Error('Conta bancaria nao encontrada.');
+            if (normalizeAccountKind(parent.kind) === 'asset') {
+                throw new Error('Ativo deve ficar dentro de uma conta bancaria.');
+            }
+            if (parent.id === id) throw new Error('Ativo invalido.');
+            parentId = parent.id;
+            mid = parent.member_id;
+            if (assetType !== undefined) aType = normalizeAssetType(assetType);
+            else aType = normalizeAssetType(cur.asset_type);
+        } else {
+            parentId = null;
+            aType = null;
+        }
         const mem = one(`SELECT id FROM members WHERE id=? AND deleted_at IS NULL`, [mid]);
         if (!mem) throw new Error('Membro nao encontrado.');
         const n = (name != null ? name : cur.name || '').trim();
-        if (!n) throw new Error('Informe o nome da conta.');
+        if (!n) throw new Error(accKind === 'asset' ? 'Informe o nome do ativo.' : 'Informe o nome da conta.');
         const opening = (initialBalance !== undefined || initialBalanceDate !== undefined)
             ? normalizeInitialBalance(
                 initialBalance !== undefined ? initialBalance : cur.initial_balance,
                 initialBalanceDate !== undefined ? initialBalanceDate : cur.initial_balance_date
             )
             : { amount: cur.initial_balance, date: cur.initial_balance_date };
+        const defaults = aType && ASSET_TYPES[aType] ? ASSET_TYPES[aType] : null;
         run(
             `UPDATE bank_accounts
-                SET name=?, member_id=?, icon=?, color=?, initial_balance=?, initial_balance_date=?, updated_at=?
+                SET name=?, member_id=?, icon=?, color=?, kind=?, parent_account_id=?, asset_type=?,
+                    initial_balance=?, initial_balance_date=?, updated_at=?
               WHERE id=?`,
             [
-                n, mid, icon || cur.icon || 'bank', color || cur.color || '#78d68c',
+                n, mid,
+                icon || cur.icon || (defaults && defaults.icon) || (accKind === 'asset' ? 'piggy' : 'bank'),
+                color || cur.color || (defaults && defaults.color) || '#78d68c',
+                accKind, parentId, aType,
                 opening.amount, opening.date, nowMs(), id
             ]
         );
@@ -1066,6 +1203,14 @@
         return accountGet(id);
     }
     async function accountDelete(id) {
+        const cur = accountGet(id);
+        if (!cur || cur.deleted_at) throw new Error('Conta nao encontrada.');
+        const hasChildren = one(
+            `SELECT 1 AS x FROM bank_accounts
+              WHERE deleted_at IS NULL AND parent_account_id=? LIMIT 1`,
+            [id]
+        );
+        if (hasChildren) throw new Error('Apague os ativos desta conta antes.');
         const hasTx = one(
             `SELECT 1 AS x FROM transactions WHERE deleted_at IS NULL AND account_id=? LIMIT 1`,
             [id]
@@ -1232,8 +1377,13 @@
 
     function txAggregateByCategory(filters) {
         const f = scopedFilters(filters);
-        // Transferencias aparecem na lista de lancamentos, mas nao no grafico de categorias.
-        const where = ['t.deleted_at IS NULL', 't.category_id IS NOT NULL', '(t.transfer_id IS NULL OR t.transfer_id = \'\')'];
+        // Transferencias conta↔conta sem categoria ficam fora do grafico;
+        // transferencias com ativo (categoria Investimentos) entram no total.
+        const where = [
+            't.deleted_at IS NULL',
+            't.category_id IS NOT NULL',
+            '(t.transfer_id IS NULL OR t.transfer_id = \'\' OR t.category_id IS NOT NULL)'
+        ];
         const params = [];
         if (f.type)        { where.push('t.type = ?');        params.push(f.type); }
         if (f.from)        { where.push('t.date >= ?');       params.push(f.from); }
@@ -1256,7 +1406,11 @@
 
     function txTotal(filters) {
         const f = scopedFilters(filters);
-        const where = ['t.deleted_at IS NULL', '(t.transfer_id IS NULL OR t.transfer_id = \'\')'];
+        // Inclui lancamentos de transferencia apenas quando tem categoria (ex.: Investimentos).
+        const where = [
+            't.deleted_at IS NULL',
+            '(t.transfer_id IS NULL OR t.transfer_id = \'\' OR t.category_id IS NOT NULL)'
+        ];
         const params = [];
         if (f.type)        { where.push('t.type = ?');        params.push(f.type); }
         if (f.from)        { where.push('t.date >= ?');       params.push(f.from); }
@@ -1776,10 +1930,44 @@
         if (!fromAccountId || !toAccountId || fromAccountId === toAccountId) {
             throw new Error('Selecione duas contas distintas.');
         }
-        const fromAcc = one(`SELECT id, member_id, name FROM bank_accounts WHERE id=? AND deleted_at IS NULL`, [fromAccountId]);
-        const toAcc = one(`SELECT id, member_id, name FROM bank_accounts WHERE id=? AND deleted_at IS NULL`, [toAccountId]);
-        if (!fromAcc || !toAcc) throw new Error('Conta bancaria nao encontrada.');
+        const fromAcc = one(
+            `SELECT id, member_id, name, kind, parent_account_id, asset_type
+               FROM bank_accounts WHERE id=? AND deleted_at IS NULL`,
+            [fromAccountId]
+        );
+        const toAcc = one(
+            `SELECT id, member_id, name, kind, parent_account_id, asset_type
+               FROM bank_accounts WHERE id=? AND deleted_at IS NULL`,
+            [toAccountId]
+        );
+        if (!fromAcc || !toAcc) throw new Error('Conta ou ativo nao encontrado.');
         return { fromAcc, toAcc };
+    }
+
+    /** Garante categorias Investimentos (despesa e receita) para familias ja existentes. */
+    function ensureInvestimentosCategories() {
+        const ts = nowMs();
+        const familyId = fid();
+        const out = { expense: null, income: null };
+        for (const type of ['expense', 'income']) {
+            let cat = one(
+                `SELECT id FROM categories
+                  WHERE deleted_at IS NULL AND type=? AND lower(name)=lower('Investimentos')
+                  LIMIT 1`,
+                [type]
+            );
+            if (!cat) {
+                const id = uid();
+                run(
+                    `INSERT INTO categories(id,family_id,name,type,icon,color,budget,sort_order,created_at,updated_at)
+                     VALUES (?,?,?, ?, 'chart', '#78d68c', NULL, 0, ?, ?)`,
+                    [id, familyId, 'Investimentos', type, ts, ts]
+                );
+                cat = { id };
+            }
+            out[type] = cat.id;
+        }
+        return out;
     }
 
     /** Garante despesa (origem) + receita (destino) vinculadas a transferencia. */
@@ -1790,6 +1978,8 @@
         const amt = Number(amount);
         const d = date;
         const note = comment || null;
+        const involvesAsset = isAssetAccount(fromAcc) || isAssetAccount(toAcc);
+        const cats = involvesAsset ? ensureInvestimentosCategories() : { expense: null, income: null };
         const existing = rows(
             `SELECT id, type FROM transactions WHERE transfer_id=? AND deleted_at IS NULL`,
             [transferId]
@@ -1807,36 +1997,36 @@
         if (byType.expense) {
             run(
                 `UPDATE transactions
-                    SET amount=?, payer_id=?, account_id=?, date=?, comment=?, category_id=NULL,
+                    SET amount=?, payer_id=?, account_id=?, date=?, comment=?, category_id=?,
                         credit_card_id=NULL, updated_at=?
                   WHERE id=?`,
-                [amt, fromAcc.member_id, fromAcc.id, d, note, ts, byType.expense]
+                [amt, fromAcc.member_id, fromAcc.id, d, note, cats.expense, ts, byType.expense]
             );
         } else {
             run(
                 `INSERT INTO transactions(
                     id,family_id,type,amount,payer_id,account_id,category_id,date,comment,
                     credit_card_id,transfer_id,created_at,updated_at
-                 ) VALUES (?,?, 'expense', ?,?,?,NULL,?,?,NULL,?,?,?)`,
-                [uid(), fid(), amt, fromAcc.member_id, fromAcc.id, d, note, transferId, ts, ts]
+                 ) VALUES (?,?, 'expense', ?,?,?,?,?,?,NULL,?,?,?)`,
+                [uid(), fid(), amt, fromAcc.member_id, fromAcc.id, cats.expense, d, note, transferId, ts, ts]
             );
         }
 
         if (byType.income) {
             run(
                 `UPDATE transactions
-                    SET amount=?, payer_id=?, account_id=?, date=?, comment=?, category_id=NULL,
+                    SET amount=?, payer_id=?, account_id=?, date=?, comment=?, category_id=?,
                         credit_card_id=NULL, updated_at=?
                   WHERE id=?`,
-                [amt, toAcc.member_id, toAcc.id, d, note, ts, byType.income]
+                [amt, toAcc.member_id, toAcc.id, d, note, cats.income, ts, byType.income]
             );
         } else {
             run(
                 `INSERT INTO transactions(
                     id,family_id,type,amount,payer_id,account_id,category_id,date,comment,
                     credit_card_id,transfer_id,created_at,updated_at
-                 ) VALUES (?,?, 'income', ?,?,?,NULL,?,?,NULL,?,?,?)`,
-                [uid(), fid(), amt, toAcc.member_id, toAcc.id, d, note, transferId, ts, ts]
+                 ) VALUES (?,?, 'income', ?,?,?,?,?,?,NULL,?,?,?)`,
+                [uid(), fid(), amt, toAcc.member_id, toAcc.id, cats.income, d, note, transferId, ts, ts]
             );
         }
     }
@@ -1872,11 +2062,13 @@
             );
             if (n && n.c >= 2) continue;
             const fromAcc = one(
-                `SELECT id, member_id, name FROM bank_accounts WHERE id=? AND deleted_at IS NULL`,
+                `SELECT id, member_id, name, kind, parent_account_id, asset_type
+                   FROM bank_accounts WHERE id=? AND deleted_at IS NULL`,
                 [tr.from_account_id]
             );
             const toAcc = one(
-                `SELECT id, member_id, name FROM bank_accounts WHERE id=? AND deleted_at IS NULL`,
+                `SELECT id, member_id, name, kind, parent_account_id, asset_type
+                   FROM bank_accounts WHERE id=? AND deleted_at IS NULL`,
                 [tr.to_account_id]
             );
             if (!fromAcc || !toAcc) continue;
@@ -3075,7 +3267,8 @@
         members:    { list: membersList, create: memberCreate, update: memberUpdate, remove: memberDelete },
         accounts:   {
             list: accountsList, get: accountGet, create: accountCreate, update: accountUpdate,
-            remove: accountDelete, forMember: accountsForMember, balance: accountBalance
+            remove: accountDelete, forMember: accountsForMember, assetsOf: assetsForAccount,
+            balance: accountBalance, isAsset: isAssetAccount, assetTypes: ASSET_TYPES
         },
         categories: {
             list: categoriesList, create: categoryCreate, update: categoryUpdate, remove: categoryDelete,

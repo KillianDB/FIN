@@ -1813,6 +1813,50 @@ html[data-theme="light"] .drawer {
     margin-left: 6px;
     vertical-align: middle;
 }
+.account-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.account-group > .row-item.asset-row {
+    margin-left: 18px;
+    background: var(--surface-2);
+}
+.btn-add-asset {
+    margin-left: 18px;
+    align-self: flex-start;
+    border: 0;
+    background: transparent;
+    color: var(--primary-2);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 4px 2px 8px;
+    cursor: pointer;
+}
+.asset-type-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    color: var(--text);
+    border-radius: 999px;
+    padding: 8px 12px;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+.asset-type-chip.active {
+    border-color: var(--primary-2);
+    background: var(--primary-soft);
+    color: var(--primary-2);
+}
+.chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
 .row-item .sub {
     font-size: 12px;
     color: var(--text-dim);

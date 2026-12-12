@@ -78,9 +78,13 @@
     }
     function accountLabelOf(acc) {
         if (!acc) return '';
+        const isAsset = String(acc.kind || 'bank') === 'asset';
         const mem = acc.member_name || '';
-        if (mem && !norm(acc.name).includes(norm(mem))) return `${mem} · ${acc.name}`;
-        return acc.name;
+        let name = acc.name;
+        if (isAsset && acc.parent_name) name = `${acc.name} · ${acc.parent_name}`;
+        if (isAsset) name = `Ativo · ${name}`;
+        if (mem && !norm(name).includes(norm(mem))) return `${mem} · ${name}`;
+        return name;
     }
     function cardLabelOf(card) { return card ? `${card.name} (cartão)` : ''; }
 
@@ -97,8 +101,9 @@
         const list = FinDB.tx.list({ from, to });
         const tx = [];
         for (const t of list) {
-            // Espelhos de transferencia ja entram na secao Transferencias.
-            if (t.transfer_id) continue;
+            // Transferencias conta↔conta (sem categoria) ficam so na secao Transferencias.
+            // Com ativo/Investimentos, entram tambem como despesa/receita.
+            if (t.transfer_id && !t.category_id) continue;
             if (accountKey) {
                 if (accountKey.startsWith('a:') && t.account_id !== accountKey.slice(2)) continue;
                 if (accountKey.startsWith('c:') && t.credit_card_id !== accountKey.slice(2)) continue;

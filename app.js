@@ -726,7 +726,11 @@
         memForm: { id: null, name: '', icon: 'user', color: '#78d68c', avatar: null, kind: 'adult', allowanceAmount: null, allowanceDay: null },
         funkoForm: null,
         // bank account form
-        bankForm: { id: null, name: '', memberId: null, icon: 'bank', color: '#78d68c', initialBalance: '', initialBalanceDate: '' },
+        bankForm: {
+            id: null, name: '', memberId: null, icon: 'bank', color: '#78d68c',
+            kind: 'bank', parentAccountId: null, assetType: 'piggy',
+            initialBalance: '', initialBalanceDate: ''
+        },
         memberFormReturnTo: 'families', // 'families' | 'account-form'
         playTab: 'board',
         // orcamento pessoal: form { income, visibility, items:[{categoryId, percent}] }
@@ -1754,10 +1758,14 @@
                 parseISO(t.date).toLocaleDateString('pt-BR'),
                 t.comment || null
             ].filter(Boolean);
-            const title = isTransfer ? 'Transferência' : ((cat && cat.name) || 'Sem categoria');
-            const iconHtml = isTransfer
+            const title = isTransfer
+                ? ((cat && cat.name) || 'Transferência')
+                : ((cat && cat.name) || 'Sem categoria');
+            const iconHtml = isTransfer && !cat
                 ? `<span class="cat-icon" style="background:var(--muted-icon);color:var(--primary-2)">${iconHTML('transfer', 22)}</span>`
-                : catIconHTML(cat || { color: 'var(--muted-icon)', icon: 'help' });
+                : catIconHTML(cat || (isTransfer
+                    ? { color: 'var(--muted-icon)', icon: 'transfer' }
+                    : { color: 'var(--muted-icon)', icon: 'help' }));
             const row = document.createElement('div');
             row.className = 'row-item transaction-row';
             row.innerHTML = `
@@ -2848,9 +2856,33 @@
         tot.innerHTML = `Soma: <strong style="color:${Math.abs(sum-100)<0.5?'var(--primary-2)':'var(--warn)'}">${sum.toFixed(2)}%</strong> (precisa ser 100%)`;
     }
 
-    // ============== Contas bancárias ==============
+    // ============== Contas bancárias + ativos ==============
+    function accountIsAsset(a) {
+        return !!(a && (a.kind === 'asset' || FinDB.accounts.isAsset(a)));
+    }
+    function assetTypeLabel(type) {
+        const t = FinDB.accounts.assetTypes[type];
+        return (t && t.label) || 'Ativo';
+    }
+    function transferEndpointLabel(a) {
+        if (!a) return '?';
+        if (accountIsAsset(a)) {
+            const parent = a.parent_name || (a.parent_account_id && (FinDB.accounts.get(a.parent_account_id) || {}).name);
+            const base = parent ? `${a.name} · ${parent}` : a.name;
+            return a.member_name ? `${base} (${a.member_name})` : base;
+        }
+        return a.member_name ? `${a.name} · ${a.member_name}` : a.name;
+    }
+
     function renderAccounts() {
         const accounts = FinDB.accounts.list();
+        const banks = accounts.filter(a => !accountIsAsset(a));
+        const assetsByParent = {};
+        for (const a of accounts) {
+            if (!accountIsAsset(a) || !a.parent_account_id) continue;
+            if (!assetsByParent[a.parent_account_id]) assetsByParent[a.parent_account_id] = [];
+            assetsByParent[a.parent_account_id].push(a);
+        }
         const total = accounts.reduce((s, a) => s + FinDB.accounts.balance(a.id, {}), 0);
         $('#accounts-total').textContent = fmtBRL(total);
 
@@ -2860,23 +2892,53 @@
             list.innerHTML = `<div class="muted" style="text-align:center;padding:18px">Cadastre um membro da família (owner/convite ou “Membros da família” em Famílias) antes de criar contas.</div>`;
             return;
         }
-        if (!accounts.length) {
+        if (!banks.length) {
             list.innerHTML = `<div class="muted" style="text-align:center;padding:18px">Nenhuma conta bancária. Use + para cadastrar.</div>`;
             return;
         }
-        for (const a of accounts) {
+        for (const a of banks) {
+            const group = document.createElement('div');
+            group.className = 'account-group';
+            const balance = FinDB.accounts.balance(a.id, {});
+            const children = assetsByParent[a.id] || [];
+            const childrenTotal = children.reduce((s, x) => s + FinDB.accounts.balance(x.id, {}), 0);
             const row = document.createElement('div');
             row.className = 'row-item';
-            const balance = FinDB.accounts.balance(a.id, {});
             row.innerHTML = `
                 <span class="cat-icon" style="background:${a.color || '#78d68c'}">${iconHTML(a.icon || 'bank', 22)}</span>
                 <div class="name">${escapeHTML(a.name)}
-                    <div class="sub">${escapeHTML(a.member_name || 'Sem titular')}</div>
+                    <div class="sub">${escapeHTML(a.member_name || 'Sem titular')}${children.length ? ` · ${children.length} ativo${children.length > 1 ? 's' : ''}` : ''}${childrenTotal ? ` · investidos ${fmtBRL(childrenTotal)}` : ''}</div>
                 </div>
                 <div class="pct"></div>
                 <div class="amt">${fmtBRL(balance)}</div>`;
             row.addEventListener('click', () => openBankAccountForm(a.id));
-            list.appendChild(row);
+            group.appendChild(row);
+
+            for (const asset of children) {
+                const assetRow = document.createElement('div');
+                assetRow.className = 'row-item asset-row';
+                const assetBal = FinDB.accounts.balance(asset.id, {});
+                assetRow.innerHTML = `
+                    <span class="cat-icon" style="background:${asset.color || '#78d68c'}">${iconHTML(asset.icon || 'piggy', 20)}</span>
+                    <div class="name">${escapeHTML(asset.name)}
+                        <div class="sub">${escapeHTML(assetTypeLabel(asset.asset_type))}</div>
+                    </div>
+                    <div class="pct"></div>
+                    <div class="amt">${fmtBRL(assetBal)}</div>`;
+                assetRow.addEventListener('click', () => openAssetForm(asset.id));
+                group.appendChild(assetRow);
+            }
+
+            const addBtn = document.createElement('button');
+            addBtn.type = 'button';
+            addBtn.className = 'btn-add-asset';
+            addBtn.textContent = '+ Ativo financeiro';
+            addBtn.addEventListener('click', (ev) => {
+                ev.stopPropagation();
+                openAssetForm(null, a.id);
+            });
+            group.appendChild(addBtn);
+            list.appendChild(group);
         }
     }
 
@@ -2889,11 +2951,76 @@
         el.style.color = m ? 'var(--primary-2)' : 'var(--danger)';
     }
 
+    function syncAccountParentSelect() {
+        const bf = state.bankForm;
+        const el = $('#account-parent-select');
+        if (!el) return;
+        const parent = bf.parentAccountId ? FinDB.accounts.get(bf.parentAccountId) : null;
+        el.textContent = parent ? parent.name : 'Não selecionada';
+        el.style.color = parent ? 'var(--primary-2)' : 'var(--danger)';
+    }
+
+    function renderAssetTypeChips() {
+        const row = $('#account-asset-type-row');
+        if (!row) return;
+        const bf = state.bankForm;
+        const types = FinDB.accounts.assetTypes || {};
+        row.innerHTML = '';
+        for (const [key, meta] of Object.entries(types)) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'asset-type-chip' + (bf.assetType === key ? ' active' : '');
+            btn.innerHTML = `${iconHTML(meta.icon || 'piggy', 16)} <span>${escapeHTML(meta.label)}</span>`;
+            btn.addEventListener('click', () => {
+                bf.assetType = key;
+                if (!bf.id) {
+                    bf.icon = meta.icon || 'piggy';
+                    bf.color = meta.color || '#78d68c';
+                    const refresh = () => {
+                        renderIconGrid('#account-icon-grid', bf.icon, (k) => { bf.icon = k; refresh(); }, bf.color);
+                        renderColorRow('#account-color-row', bf.color, (c) => { bf.color = c; refresh(); });
+                    };
+                    refresh();
+                }
+                renderAssetTypeChips();
+            });
+            row.appendChild(btn);
+        }
+    }
+
+    function syncAccountFormMode() {
+        const bf = state.bankForm;
+        const isAsset = bf.kind === 'asset';
+        const typeField = $('#account-asset-type-field');
+        const parentField = $('#account-parent-field');
+        const memberField = $('#account-member-field');
+        const nameLabel = $('#account-name-label');
+        const nameInput = $('#account-name');
+        const hint = $('#account-initial-hint');
+        if (typeField) typeField.hidden = !isAsset;
+        if (parentField) parentField.hidden = !isAsset;
+        if (memberField) memberField.hidden = isAsset;
+        if (nameLabel) nameLabel.textContent = isAsset ? 'Nome do ativo' : 'Nome da conta';
+        if (nameInput) nameInput.placeholder = isAsset ? 'Ex.: Cofrinho viagem, PETR4' : 'Ex.: Nubank, Itaú, Carteira';
+        if (hint) {
+            hint.textContent = isAsset
+                ? 'Saldo já aplicado no ativo. Deixe em branco se for começar do zero e transferir depois.'
+                : 'A partir desta data, despesas saem e receitas entram nesta conta. Deixe em branco se não quiser saldo inicial.';
+        }
+        if (isAsset) renderAssetTypeChips();
+        syncAccountParentSelect();
+        syncAccountMemberSelect();
+    }
+
     function openBankAccountForm(id) {
         const bf = state.bankForm;
+        bf.kind = 'bank';
+        bf.parentAccountId = null;
+        bf.assetType = 'piggy';
         if (id) {
             const a = FinDB.accounts.get(id);
             if (!a) return;
+            if (accountIsAsset(a)) { openAssetForm(id); return; }
             bf.id = a.id; bf.name = a.name; bf.memberId = a.member_id;
             bf.icon = a.icon || 'bank'; bf.color = a.color || '#78d68c';
             bf.initialBalance = a.initial_balance != null ? String(a.initial_balance) : '';
@@ -2917,7 +3044,55 @@
         $('#account-name').value = bf.name;
         $('#account-initial-balance').value = bf.initialBalance;
         $('#account-initial-date').value = bf.initialBalanceDate;
-        syncAccountMemberSelect();
+        syncAccountFormMode();
+        const refresh = () => {
+            renderIconGrid('#account-icon-grid', bf.icon, (k) => { bf.icon = k; refresh(); }, bf.color);
+            renderColorRow('#account-color-row', bf.color, (c) => { bf.color = c; refresh(); });
+        };
+        refresh();
+        showScreen('account-form');
+    }
+
+    function openAssetForm(id, parentAccountId) {
+        const banks = FinDB.accounts.list().filter(a => !accountIsAsset(a));
+        if (!banks.length) {
+            toast('Cadastre uma conta bancária antes de criar ativos.');
+            return;
+        }
+        const bf = state.bankForm;
+        bf.kind = 'asset';
+        if (id) {
+            const a = FinDB.accounts.get(id);
+            if (!a || !accountIsAsset(a)) return;
+            bf.id = a.id; bf.name = a.name; bf.memberId = a.member_id;
+            bf.parentAccountId = a.parent_account_id;
+            bf.assetType = a.asset_type || 'other';
+            bf.icon = a.icon || 'piggy'; bf.color = a.color || '#78d68c';
+            bf.initialBalance = a.initial_balance != null ? String(a.initial_balance) : '';
+            bf.initialBalanceDate = a.initial_balance_date || '';
+            $('#account-form-title').textContent = 'Editar ativo';
+            $('#btn-account-delete').hidden = false;
+        } else {
+            const types = FinDB.accounts.assetTypes || {};
+            const defaultType = types.piggy ? 'piggy' : Object.keys(types)[0] || 'other';
+            const meta = types[defaultType] || {};
+            const parentId = parentAccountId || banks[0].id;
+            const parent = FinDB.accounts.get(parentId) || banks[0];
+            bf.id = null; bf.name = '';
+            bf.parentAccountId = parent.id;
+            bf.memberId = parent.member_id;
+            bf.assetType = defaultType;
+            bf.icon = meta.icon || 'piggy';
+            bf.color = meta.color || '#78d68c';
+            bf.initialBalance = '';
+            bf.initialBalanceDate = '';
+            $('#account-form-title').textContent = 'Novo ativo financeiro';
+            $('#btn-account-delete').hidden = true;
+        }
+        $('#account-name').value = bf.name;
+        $('#account-initial-balance').value = bf.initialBalance;
+        $('#account-initial-date').value = bf.initialBalanceDate;
+        syncAccountFormMode();
         const refresh = () => {
             renderIconGrid('#account-icon-grid', bf.icon, (k) => { bf.icon = k; refresh(); }, bf.color);
             renderColorRow('#account-color-row', bf.color, (c) => { bf.color = c; refresh(); });
@@ -2951,11 +3126,47 @@
         openSheet('sheet-account-member');
     }
 
+    function openAccountParentPicker() {
+        const list = $('#account-parent-picker');
+        if (!list) return;
+        list.innerHTML = '';
+        const banks = FinDB.accounts.list().filter(a => !accountIsAsset(a));
+        if (!banks.length) {
+            list.innerHTML = `<div class="muted" style="padding:12px">Nenhuma conta bancária.</div>`;
+        }
+        for (const a of banks) {
+            const row = document.createElement('div');
+            row.className = 'picker-row' + (state.bankForm.parentAccountId === a.id ? ' selected' : '');
+            row.innerHTML = `
+                <span class="radio-dot"></span>
+                <span class="cat-icon sm" style="background:${a.color || '#78d68c'}">${iconHTML(a.icon || 'bank', 18)}</span>
+                <div>
+                    <div class="name">${escapeHTML(a.name)}</div>
+                    <div class="meta">${escapeHTML(a.member_name || '')}</div>
+                </div>
+                <div></div>`;
+            row.addEventListener('click', () => {
+                state.bankForm.parentAccountId = a.id;
+                state.bankForm.memberId = a.member_id;
+                syncAccountParentSelect();
+                closeSheet('sheet-account-parent');
+            });
+            list.appendChild(row);
+        }
+        openSheet('sheet-account-parent');
+    }
+
     async function saveBankAccountForm() {
         const bf = state.bankForm;
         bf.name = ($('#account-name').value || '').trim();
-        if (!bf.name) { toast('Informe o nome da conta.'); return; }
-        if (!bf.memberId) { toast('Selecione o titular (membro da família).'); return; }
+        const isAsset = bf.kind === 'asset';
+        if (!bf.name) { toast(isAsset ? 'Informe o nome do ativo.' : 'Informe o nome da conta.'); return; }
+        if (isAsset) {
+            if (!bf.parentAccountId) { toast('Selecione a conta bancária do ativo.'); return; }
+        } else if (!bf.memberId) {
+            toast('Selecione o titular (membro da família).');
+            return;
+        }
         const balRaw = ($('#account-initial-balance').value || '').trim();
         const dateRaw = ($('#account-initial-date').value || '').trim();
         if ((balRaw && !dateRaw) || (!balRaw && dateRaw)) {
@@ -2967,13 +3178,16 @@
             memberId: bf.memberId,
             icon: bf.icon,
             color: bf.color,
+            kind: bf.kind,
+            parentAccountId: isAsset ? bf.parentAccountId : null,
+            assetType: isAsset ? bf.assetType : null,
             initialBalance: balRaw === '' ? null : Number(String(balRaw).replace(',', '.')),
             initialBalanceDate: dateRaw || null
         };
         try {
             if (bf.id) await FinDB.accounts.update(bf.id, payload);
             else await FinDB.accounts.create(payload);
-            toast('Conta salva.');
+            toast(isAsset ? 'Ativo salvo.' : 'Conta salva.');
             showScreen('accounts');
             renderAll();
         } catch (e) { toast('Erro: ' + (e.message || e)); }
@@ -2982,9 +3196,13 @@
     async function deleteBankAccount() {
         const bf = state.bankForm;
         if (!bf.id) return;
-        const ok = await confirmAction('Apagar conta bancária', 'Tem certeza? Esta ação não pode ser desfeita.');
+        const isAsset = bf.kind === 'asset';
+        const ok = await confirmAction(
+            isAsset ? 'Apagar ativo' : 'Apagar conta bancária',
+            'Tem certeza? Esta ação não pode ser desfeita.'
+        );
         if (!ok) return;
-        try { await FinDB.accounts.remove(bf.id); toast('Apagada.'); showScreen('accounts'); renderAll(); }
+        try { await FinDB.accounts.remove(bf.id); toast('Apagado.'); showScreen('accounts'); renderAll(); }
         catch (e) { toast(e.message || e); }
     }
 
@@ -3529,40 +3747,53 @@
             list.appendChild(h);
         };
 
+        const banks = accounts.filter(a => !accountIsAsset(a));
+        const assets = accounts.filter(a => accountIsAsset(a));
+        const appendAccountRows = (items, emptyText) => {
+            if (!items.length) {
+                const empty = document.createElement('div');
+                empty.className = 'muted';
+                empty.style.padding = '8px 12px';
+                empty.textContent = emptyText;
+                list.appendChild(empty);
+                return;
+            }
+            for (const a of items) {
+                const row = document.createElement('div');
+                const selected = state.txForm.accountId === a.id && !state.txForm.creditCardId;
+                row.className = 'picker-row' + (selected ? ' selected' : '');
+                const bal = FinDB.accounts.balance(a.id, {});
+                const owner = a.member_name || (FinDB.members.list().find(m => m.id === a.member_id) || {}).name || '';
+                const meta = accountIsAsset(a)
+                    ? `${assetTypeLabel(a.asset_type)}${a.parent_name ? ' · ' + a.parent_name : ''}`
+                    : owner;
+                row.innerHTML = `
+                    <span class="radio-dot"></span>
+                    <span class="cat-icon sm" style="background:${a.color || '#78d68c'}">${iconHTML(a.icon || (accountIsAsset(a) ? 'piggy' : 'bank'), 18)}</span>
+                    <div>
+                        <div class="name">${escapeHTML(a.name)}</div>
+                        <div class="meta">${escapeHTML(meta)}</div>
+                    </div>
+                    <div class="amount">${fmtBRL(bal)}</div>`;
+                row.addEventListener('click', () => {
+                    state.txForm.accountId = a.id;
+                    state.txForm.payerId = a.member_id;
+                    state.txForm.creditCardId = null;
+                    state.txForm.installmentCount = 1;
+                    closeSheet('sheet-tx-account');
+                    renderTxForm();
+                });
+                list.appendChild(row);
+            }
+        };
+
         addSection('Contas bancárias');
-        if (!accounts.length) {
-            const empty = document.createElement('div');
-            empty.className = 'muted';
-            empty.style.padding = '8px 12px';
-            empty.textContent = preferredMember
-                ? 'Nenhuma conta deste membro.'
-                : 'Cadastre contas em Contas Bancárias.';
-            list.appendChild(empty);
-        }
-        for (const a of accounts) {
-            const row = document.createElement('div');
-            const selected = state.txForm.accountId === a.id && !state.txForm.creditCardId;
-            row.className = 'picker-row' + (selected ? ' selected' : '');
-            const bal = FinDB.accounts.balance(a.id, {});
-            const owner = a.member_name || (FinDB.members.list().find(m => m.id === a.member_id) || {}).name || '';
-            row.innerHTML = `
-                <span class="radio-dot"></span>
-                <span class="cat-icon sm" style="background:${a.color || '#78d68c'}">${iconHTML(a.icon || 'bank', 18)}</span>
-                <div>
-                    <div class="name">${escapeHTML(a.name)}</div>
-                    <div class="meta">${escapeHTML(owner)}</div>
-                </div>
-                <div class="amount">${fmtBRL(bal)}</div>`;
-            row.addEventListener('click', () => {
-                state.txForm.accountId = a.id;
-                state.txForm.payerId = a.member_id;
-                state.txForm.creditCardId = null;
-                state.txForm.installmentCount = 1;
-                closeSheet('sheet-tx-account');
-                renderTxForm();
-            });
-            list.appendChild(row);
-        }
+        appendAccountRows(
+            banks,
+            preferredMember ? 'Nenhuma conta deste membro.' : 'Cadastre contas em Contas Bancárias.'
+        );
+        addSection('Ativos financeiros');
+        appendAccountRows(assets, 'Nenhum ativo. Crie em Contas Bancárias → + Ativo.');
 
         if (isExpense) {
             addSection('Cartões de crédito');
@@ -3625,10 +3856,16 @@
         for (const t of trs) {
             const row = document.createElement('div');
             row.className = 'row-item transaction-row';
-            const fromLabel = t.from_member_name && t.from_name !== t.from_member_name
-                ? `${t.from_name} (${t.from_member_name})` : (t.from_name || '?');
-            const toLabel = t.to_member_name && t.to_name !== t.to_member_name
-                ? `${t.to_name} (${t.to_member_name})` : (t.to_name || '?');
+            const fromAcc = t.from_account_id ? FinDB.accounts.get(t.from_account_id) : null;
+            const toAcc = t.to_account_id ? FinDB.accounts.get(t.to_account_id) : null;
+            const fromLabel = fromAcc
+                ? transferEndpointLabel(fromAcc)
+                : (t.from_member_name && t.from_name !== t.from_member_name
+                    ? `${t.from_name} (${t.from_member_name})` : (t.from_name || '?'));
+            const toLabel = toAcc
+                ? transferEndpointLabel(toAcc)
+                : (t.to_member_name && t.to_name !== t.to_member_name
+                    ? `${t.to_name} (${t.to_member_name})` : (t.to_name || '?'));
             row.innerHTML = `
                 <span class="cat-icon" style="background:var(--muted-icon);color:var(--primary-2)">${iconHTML('transfer', 20)}</span>
                 <div>
@@ -3644,13 +3881,26 @@
     function openTransferSheet(id) {
         const editId = (typeof id === 'string' && id) ? id : null;
         const accounts = FinDB.accounts.list();
-        if (accounts.length < 2) { toast('Cadastre pelo menos 2 contas bancárias.'); return; }
+        if (accounts.length < 2) {
+            toast('Cadastre pelo menos 2 contas ou ativos para transferir.');
+            return;
+        }
         const fromSel = $('#transfer-from');
         const toSel = $('#transfer-to');
-        const opts = accounts.map(a => {
-            const label = a.member_name ? `${a.name} · ${a.member_name}` : a.name;
-            return `<option value="${a.id}">${escapeHTML(label)}</option>`;
-        }).join('');
+        const banks = accounts.filter(a => !accountIsAsset(a));
+        const assets = accounts.filter(a => accountIsAsset(a));
+        const option = (a) => {
+            const prefix = accountIsAsset(a) ? 'Ativo · ' : '';
+            return `<option value="${a.id}">${escapeHTML(prefix + transferEndpointLabel(a))}</option>`;
+        };
+        let opts = '';
+        if (banks.length) {
+            opts += `<optgroup label="Contas bancárias">${banks.map(option).join('')}</optgroup>`;
+        }
+        if (assets.length) {
+            opts += `<optgroup label="Ativos financeiros">${assets.map(option).join('')}</optgroup>`;
+        }
+        if (!opts) opts = accounts.map(option).join('');
         fromSel.innerHTML = opts;
         toSel.innerHTML = opts;
 
@@ -3667,7 +3917,8 @@
             $('#btn-transfer-save').textContent = 'SALVAR';
             $('#btn-transfer-delete').hidden = false;
         } else {
-            toSel.value = accounts[1].id;
+            const defaultTo = assets[0] || accounts[1];
+            if (defaultTo) toSel.value = defaultTo.id;
             $('#transfer-amount').value = '';
             $('#transfer-date').value = isoDate(new Date());
             $('#transfer-sheet-title').textContent = 'Nova transferência';
@@ -3681,7 +3932,7 @@
         const to = $('#transfer-to').value;
         const amount = parseFloat($('#transfer-amount').value || '0');
         const date = ($('#transfer-date').value || '').trim();
-        if (!from || !to || from === to) { toast('Selecione duas contas distintas.'); return; }
+        if (!from || !to || from === to) { toast('Selecione origem e destino distintos.'); return; }
         if (!amount || amount <= 0) { toast('Valor inválido.'); return; }
         if (!date) { toast('Informe a data de efetivação.'); return; }
         try {
@@ -4160,6 +4411,8 @@
         $('#btn-account-save').addEventListener('click', saveBankAccountForm);
         $('#btn-account-delete').addEventListener('click', deleteBankAccount);
         $('#account-member-select').addEventListener('click', openAccountMemberPicker);
+        const parentSelect = $('#account-parent-select');
+        if (parentSelect) parentSelect.addEventListener('click', openAccountParentPicker);
         $('#btn-account-new-member').addEventListener('click', () => {
             closeSheet('sheet-account-member');
             openMemberForm(null, 'account-form');
