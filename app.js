@@ -205,8 +205,58 @@
         avatarSrcCache.set(avatar, out);
         return out;
     }
+    // ---- Cosmeticos da lojinha do FinQuest (itens equipados por membro) ----
+    const STICKER_EMOJI = { split: '🤝', budget: '📊' };
+    const GOAL_SKIN_EMOJI = { pig: '🐷', rocket: '🚀' };
+    const CELEBRATION_EMOJI = { stars: '⭐', coins: '🪙' };
+    const MASCOT_ACC_EMOJI = { hat: '🎩' };
+    let cosmeticsCache = null;
+    function invalidateCosmetics() { cosmeticsCache = null; }
+    function parseRewardPayload(p) {
+        try { return p ? JSON.parse(p) : {}; } catch (e) { return {}; }
+    }
+    /** { frame, title, accent, goalSkin, fx, mascot, sticker } do membro (so o que estiver equipado). */
+    function memberCosmetics(memberId) {
+        if (!cosmeticsCache) {
+            cosmeticsCache = {};
+            let list = [];
+            try { list = (window.FinDB && FinDB.game && FinDB.game.loadoutAll) ? FinDB.game.loadoutAll() : []; }
+            catch (e) { list = []; }
+            for (const r of list) {
+                const c = cosmeticsCache[r.member_id] || (cosmeticsCache[r.member_id] = {});
+                const p = parseRewardPayload(r.payload);
+                if (r.kind === 'frame') c.frame = /^[\w-]+$/.test(p.css || '') ? p.css : '';
+                else if (r.kind === 'title') c.title = p.label;
+                else if (r.kind === 'accent') c.accent = /^#[0-9a-f]{3,8}$/i.test(p.color || '') ? p.color : '';
+                else if (r.kind === 'goal_skin') c.goalSkin = p.skin;
+                else if (r.kind === 'celebration') c.fx = p.fx;
+                else if (r.kind === 'mascot_acc') c.mascot = p.acc;
+                else if (r.kind === 'sticker') c.sticker = p.sticker;
+            }
+        }
+        return (memberId && cosmeticsCache[memberId]) || {};
+    }
+    function playCelebration(fx) {
+        const emoji = CELEBRATION_EMOJI[fx];
+        if (!emoji) return;
+        const layer = document.createElement('div');
+        layer.className = 'celebration-layer';
+        layer.setAttribute('aria-hidden', 'true');
+        for (let i = 0; i < 16; i++) {
+            const s = document.createElement('span');
+            s.textContent = emoji;
+            s.style.left = `${Math.random() * 100}%`;
+            s.style.animationDelay = `${(Math.random() * 0.5).toFixed(2)}s`;
+            s.style.fontSize = `${16 + Math.round(Math.random() * 16)}px`;
+            layer.appendChild(s);
+        }
+        document.body.appendChild(layer);
+        setTimeout(() => layer.remove(), 2600);
+    }
+
     function memberAvatarHTML(member, size, opts) {
-        const cls = (opts && opts.className) || '';
+        const frame = member && member.id ? memberCosmetics(member.id).frame : '';
+        const cls = [(opts && opts.className) || '', frame ? `frame ${frame}` : ''].join(' ').trim();
         const sm = opts && opts.sm ? 'sm' : '';
         const color = (member && member.color) || '#78d68c';
         const iconSize = size || (sm ? 18 : 22);
@@ -1432,6 +1482,7 @@
     }
 
     function renderAll() {
+        invalidateCosmetics();
         renderDrawerFamily();
         renderHome();
         renderTransactions();
@@ -1444,6 +1495,7 @@
 
     /** Boot: so o que aparece na tela inicial; as outras telas renderizam logo depois, sem travar a abertura. */
     function renderBoot() {
+        invalidateCosmetics();
         renderDrawerFamily();
         renderHome();
         const rest = () => {
@@ -2324,6 +2376,9 @@
             if (game && game.streak && game.streak.current) return `Salvo · streak ${game.streak.current}`;
             return null;
         }
+        const me = getMyMember();
+        const fx = me && memberCosmetics(me.id).fx;
+        if (fx) playCelebration(fx);
         const pts = game.gained.reduce((s, g) => s + (g.points || 0), 0);
         const coins = game.gained.reduce((s, g) => s + (g.coinsGained || 0), 0);
         const parts = [`+${pts} XP`];
@@ -2333,6 +2388,7 @@
     }
 
     function renderFamilyPlay() {
+        invalidateCosmetics();
         $$('#play-tabs .play-tab').forEach(b => b.classList.toggle('active', b.dataset.playTab === state.playTab));
         $$('#screen-family-play .play-pane').forEach(p => p.classList.toggle('active', p.dataset.playPane === state.playTab));
 
@@ -2342,12 +2398,14 @@
         const boardList = $('#play-board-list');
         boardList.innerHTML = '';
         (hud.board || []).forEach((row, i) => {
+            const cos = memberCosmetics(row.member.id);
+            const sticker = STICKER_EMOJI[cos.sticker] ? ` <span class="member-sticker">${STICKER_EMOJI[cos.sticker]}</span>` : '';
             const el = document.createElement('div');
             el.className = 'row-item';
             el.innerHTML = `
                 ${memberAvatarHTML(row.member, 22)}
-                <div class="name">${i === 0 ? '🥇 ' : i === 1 ? '🥈 ' : i === 2 ? '🥉 ' : ''}${escapeHTML(row.member.name)}
-                    <div class="sub">${row.title} · Nv.${row.stats.level || 1} · streak ${row.stats.streak_current || 0}</div>
+                <div class="name">${i === 0 ? '🥇 ' : i === 1 ? '🥈 ' : i === 2 ? '🥉 ' : ''}<span${cos.accent ? ` style="color:${cos.accent};font-weight:700"` : ''}>${escapeHTML(row.member.name)}</span>${sticker}
+                    <div class="sub">${escapeHTML(cos.title || row.title)} · Nv.${row.stats.level || 1} · streak ${row.stats.streak_current || 0}</div>
                 </div>
                 <div class="pct"></div>
                 <div class="amt">${row.points} pts</div>`;
@@ -2355,6 +2413,20 @@
         });
         if (!(hud.board || []).length) {
             boardList.innerHTML = `<div class="muted" style="text-align:center;padding:18px">Adicione membros para ver o placar.</div>`;
+        }
+
+        const mascot = $('#play-mascot');
+        if (mascot) {
+            const acc = (hud.board || []).map(r => memberCosmetics(r.member.id).mascot).find(a => MASCOT_ACC_EMOJI[a]);
+            let accEl = mascot.querySelector('.mascot-acc');
+            if (acc) {
+                if (!accEl) {
+                    accEl = document.createElement('span');
+                    accEl.className = 'mascot-acc';
+                    mascot.appendChild(accEl);
+                }
+                accEl.textContent = MASCOT_ACC_EMOJI[acc];
+            } else if (accEl) accEl.remove();
         }
 
         const chal = $('#play-challenge');
@@ -2368,29 +2440,67 @@
         renderPlayGoals();
     }
 
+    function rewardEffectLabel(kind) {
+        return ({
+            frame: 'Moldura do avatar',
+            title: 'Título no placar',
+            accent: 'Cor do nome no placar',
+            goal_skin: 'Ícone das suas metas',
+            celebration: 'Efeito ao ganhar XP',
+            mascot_acc: 'Acessório do mascote',
+            sticker: 'Figurinha no placar'
+        })[kind] || kind || '';
+    }
+    function rewardPreviewHTML(r, member) {
+        const p = parseRewardPayload(r.payload);
+        if (r.kind === 'frame' && /^[\w-]+$/.test(p.css || '')) {
+            const base = memberAvatarHTML(member ? { ...member, id: null } : null, 22);
+            return base.replace('class="cat-icon', `class="cat-icon frame ${p.css}`);
+        }
+        if (r.kind === 'accent' && /^#[0-9a-f]{3,8}$/i.test(p.color || '')) {
+            return `<span class="cat-icon" style="background:${p.color}">Aa</span>`;
+        }
+        const emoji = r.kind === 'title' ? '🏷️'
+            : r.kind === 'goal_skin' ? GOAL_SKIN_EMOJI[p.skin]
+            : r.kind === 'celebration' ? CELEBRATION_EMOJI[p.fx]
+            : r.kind === 'mascot_acc' ? MASCOT_ACC_EMOJI[p.acc]
+            : r.kind === 'sticker' ? STICKER_EMOJI[p.sticker]
+            : null;
+        return `<span class="cat-icon reward-emoji" style="background:var(--primary-soft)">${emoji || '🎁'}</span>`;
+    }
+
     function renderPlayRewards() {
         const members = FinDB.members.list();
         const sel = $('#play-reward-member');
-        if (!state.playRewardMemberId && members[0]) state.playRewardMemberId = members[0].id;
+        if (!members.some(m => m.id === state.playRewardMemberId)) {
+            const me = getMyMember();
+            state.playRewardMemberId = me ? me.id : (members[0] ? members[0].id : null);
+        }
         sel.innerHTML = members.map(m =>
             `<option value="${m.id}" ${m.id === state.playRewardMemberId ? 'selected' : ''}>${escapeHTML(m.name)}</option>`
         ).join('');
         const memberId = state.playRewardMemberId;
+        const member = members.find(m => m.id === memberId) || null;
         const st = memberId ? FinDB.game.getStats(memberId) : null;
         $('#play-coins').textContent = `${st ? (st.coins || 0) : 0} FinCoins`;
         const inv = new Set((memberId ? FinDB.game.inventoryList(memberId) : []).map(i => i.reward_code));
         const loadout = new Set((memberId ? FinDB.game.loadoutList(memberId) : []).map(i => i.reward_code));
         const list = $('#play-rewards-list');
         list.innerHTML = '';
-        for (const r of FinDB.game.rewardsList()) {
+        const rewards = FinDB.game.rewardsList();
+        if (!rewards.length) {
+            list.innerHTML = `<div class="muted" style="text-align:center;padding:18px">Nenhum item na loja ainda.</div>`;
+            return;
+        }
+        for (const r of rewards) {
             const owned = inv.has(r.code);
             const equipped = loadout.has(r.code);
             const row = document.createElement('div');
             row.className = 'row-item';
             row.innerHTML = `
-                <span class="cat-icon" style="background:var(--primary-soft)">${escapeHTML((r.kind || '?').slice(0, 2).toUpperCase())}</span>
+                ${rewardPreviewHTML(r, member)}
                 <div class="name">${escapeHTML(r.title)}
-                    <div class="sub">${r.cost_coins || 0} coins · nv.${r.min_level || 1}${r.unlock_rule === 'challenge' ? ' · só desafio' : ''}</div>
+                    <div class="sub">${escapeHTML(rewardEffectLabel(r.kind))} · ${r.cost_coins || 0} coins · nv.${r.min_level || 1}${r.unlock_rule === 'challenge' ? ' · só desafio' : ''}</div>
                 </div>
                 <div class="reward-actions"></div>`;
             const actions = row.querySelector('.reward-actions');
@@ -2414,12 +2524,26 @@
                     try {
                         await FinDB.game.equipReward(memberId, r.code);
                         toast('Equipado!');
+                        if (r.kind === 'celebration') playCelebration(parseRewardPayload(r.payload).fx);
+                        renderAll();
                         renderFamilyPlay();
                     } catch (e) { toast(e.message || e); }
                 });
                 actions.appendChild(eq);
             } else if (equipped) {
+                const un = document.createElement('button');
+                un.textContent = 'Desequipar';
+                un.addEventListener('click', async (ev) => {
+                    ev.stopPropagation();
+                    try {
+                        await FinDB.game.unequipReward(memberId, r.code);
+                        toast('Item removido.');
+                        renderAll();
+                        renderFamilyPlay();
+                    } catch (e) { toast(e.message || e); }
+                });
                 actions.innerHTML = `<span class="muted small">Equipado</span>`;
+                actions.appendChild(un);
             } else {
                 actions.innerHTML = `<span class="muted small">Bloqueado</span>`;
             }
@@ -2487,8 +2611,9 @@
             const row = document.createElement('div');
             row.className = 'row-item';
             row.style.flexWrap = 'wrap';
+            const skin = GOAL_SKIN_EMOJI[memberCosmetics(g.member_id).goalSkin];
             row.innerHTML = `
-                <span class="cat-icon" style="background:var(--success-soft)">🎯</span>
+                <span class="cat-icon" style="background:var(--success-soft)">${skin || '🎯'}</span>
                 <div class="name" style="flex:1">${escapeHTML(g.title)}
                     <div class="sub">${fmtBRL(g.current_amount)} / ${fmtBRL(g.target_amount)} · ${g.status}</div>
                     <div class="goal-meter"><span style="width:${pct}%"></span></div>

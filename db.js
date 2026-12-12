@@ -2882,8 +2882,23 @@
         }).sort((a, b) => b.points - a.points || b.streak - a.streak);
     }
 
+    // Cada aparelho semeia o catalogo com ids proprios; depois do sync o mesmo code pode
+    // aparecer varias vezes, entao sempre consideramos uma linha por code.
+    const REWARD_CATALOG_UNIQUE = `SELECT * FROM reward_catalog WHERE deleted_at IS NULL AND id IN (
+        SELECT MIN(id) FROM reward_catalog WHERE deleted_at IS NULL GROUP BY code)`;
+
     function rewardsList() {
-        return rows(`SELECT * FROM reward_catalog WHERE deleted_at IS NULL ORDER BY sort_order ASC, title ASC`);
+        return rows(`${REWARD_CATALOG_UNIQUE} ORDER BY sort_order ASC, title ASC`);
+    }
+    /** Itens equipados de todos os membros: [{ member_id, slot, reward_code, kind, payload }] (o mais recente por slot). */
+    function loadoutAll() {
+        return rows(
+            `SELECT l.member_id, l.slot, l.reward_code, c.kind, c.payload
+               FROM member_loadout l
+               JOIN (${REWARD_CATALOG_UNIQUE}) c ON c.code = l.reward_code
+              WHERE l.deleted_at IS NULL AND l.reward_code IS NOT NULL
+              ORDER BY l.updated_at ASC`
+        );
     }
     function inventoryList(memberId) {
         return rows(
@@ -2933,17 +2948,31 @@
         const slot = slotMap[item.kind] || item.kind;
         const ts = nowMs();
         const cur = one(
-            `SELECT * FROM member_loadout WHERE deleted_at IS NULL AND member_id=? AND slot=?`,
+            `SELECT * FROM member_loadout WHERE deleted_at IS NULL AND member_id=? AND slot=? ORDER BY updated_at DESC`,
             [memberId, slot]
         );
         if (cur) {
             run(`UPDATE member_loadout SET reward_code=?, updated_at=? WHERE id=?`, [rewardCode, ts, cur.id]);
+            run(
+                `UPDATE member_loadout SET deleted_at=?, updated_at=? WHERE deleted_at IS NULL AND member_id=? AND slot=? AND id<>?`,
+                [ts, ts, memberId, slot, cur.id]
+            );
         } else {
             run(
                 `INSERT INTO member_loadout(id,family_id,member_id,slot,reward_code,updated_at) VALUES (?,?,?,?,?,?)`,
                 [uid(), fid(), memberId, slot, rewardCode, ts]
             );
         }
+        await persist();
+        return true;
+    }
+
+    async function unequipReward(memberId, rewardCode) {
+        const ts = nowMs();
+        run(
+            `UPDATE member_loadout SET deleted_at=?, updated_at=? WHERE deleted_at IS NULL AND member_id=? AND reward_code=?`,
+            [ts, ts, memberId, rewardCode]
+        );
         await persist();
         return true;
     }
@@ -3403,8 +3432,8 @@
         game: {
             seed: seedGamificationIfEmpty,
             homeHud, weekBoard, processMonthlyTop, MONTH_TOP_COINS, budgetProgress, familyStreak, onboardingStatus,
-            getStats: getMemberStats, awardXp, buyReward, equipReward,
-            rewardsList, inventoryList, loadoutList,
+            getStats: getMemberStats, awardXp, buyReward, equipReward, unequipReward,
+            rewardsList, inventoryList, loadoutList, loadoutAll,
             goalsList, goalCreate, goalContribute,
             missionsList, missionCreate, missionMarkDone, missionApprove, missionReject,
             challengesList, familySettingsGet, titleForLevel, levelFromXp,
