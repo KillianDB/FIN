@@ -1737,7 +1737,17 @@
         }
         if (sub) {
             const label = (state.user && (state.user.displayName || state.user.email)) || 'Gestão financeira familiar';
-            sub.textContent = me ? `${me.name} · ${label}` : label;
+            if (!me) {
+                sub.textContent = label;
+            } else {
+                // Evita "Killian · Killian Grando" quando membro e conta são o mesmo nome
+                const a = normName(me.name);
+                const b = normName(label);
+                const overlap = a === b || b.startsWith(a + ' ') || a.startsWith(b + ' ');
+                sub.textContent = overlap
+                    ? (me.name.length >= String(label).length ? me.name : label)
+                    : `${me.name} · ${label}`;
+            }
         }
     }
 
