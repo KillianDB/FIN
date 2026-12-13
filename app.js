@@ -290,14 +290,36 @@
         { id: 'suit', label: 'Social' }
     ];
     const FUNKO_OUTFIT_COLORS = ['#78d68c', '#3d5afe', '#ef5350', '#ffad60', '#ec4899', '#489e9e', '#1f2937', '#f5f5f5'];
-    const FUNKO_ACCESSORIES = [
+    // Um acessorio por area do personagem: cabeca (cabelo) e rosto (oculos) se combinam.
+    // Itens com `shop` so ficam disponiveis para quem comprou o item na lojinha do FinQuest.
+    const FUNKO_HEAD_ACC = [
         { id: 'none', label: 'Nenhum' },
-        { id: 'glasses', label: 'Óculos' },
         { id: 'cap', label: 'Boné' },
+        { id: 'hat', label: 'Chapéu' },
         { id: 'bow', label: 'Laço' },
         { id: 'headphones', label: 'Fone' },
         { id: 'star', label: 'Estrela' }
     ];
+    const FUNKO_FACE_ACC = [
+        { id: 'none', label: 'Nenhum' },
+        { id: 'glasses', label: 'Óculos' },
+        { id: 'sunglasses', label: 'Óculos de sol', shop: 'glasses_sun' },
+        { id: 'round', label: 'Redondo dourado', shop: 'glasses_round' },
+        { id: 'heart', label: 'Coração', shop: 'glasses_heart' },
+        { id: 'party', label: 'Estrela festa', shop: 'glasses_party' },
+        { id: 'cyber', label: 'Visor cyber', shop: 'glasses_cyber' }
+    ];
+    /** Converte o campo antigo `accessory` (um so) em `head`/`face`. */
+    function normalizeFunkoAccessories(c) {
+        if (c.accessory && c.accessory !== 'none' && (c.head || 'none') === 'none' && (c.face || 'none') === 'none') {
+            if (c.accessory === 'glasses') c.face = 'glasses';
+            else c.head = c.accessory;
+        }
+        if (!FUNKO_HEAD_ACC.some(a => a.id === c.head)) c.head = 'none';
+        if (!FUNKO_FACE_ACC.some(a => a.id === c.face)) c.face = 'none';
+        delete c.accessory;
+        return c;
+    }
 
     function defaultFunkoConfig(seedColor) {
         const outfit = FUNKO_OUTFIT_COLORS.includes(seedColor) ? seedColor : FUNKO_OUTFIT_COLORS[0];
@@ -309,7 +331,8 @@
             eyes: 'classic',
             outfit: 'tee',
             outfitColor: outfit,
-            accessory: 'none'
+            head: 'none',
+            face: 'none'
         };
     }
 
@@ -473,16 +496,75 @@
         return s;
     }
 
-    function funkoAccessoryParts(cfg) {
-        switch (cfg.accessory) {
+    function funkoFaceParts(id) {
+        const temples = (c, w) => `<path d="M62 89 L47 85 M138 89 L153 85" stroke="${c}" stroke-width="${w}" stroke-linecap="round"/>`;
+        const bridge = (c, w) => `<path d="M92 91 Q100 86 108 91" stroke="${c}" stroke-width="${w}" fill="none" stroke-linecap="round"/>`;
+        const gloss = (x) => `<path d="M${x - 10} 87 Q${x - 6} 82 ${x} 82" stroke="#fff" stroke-opacity=".7" stroke-width="2.4" fill="none" stroke-linecap="round"/>`;
+        const heart = (x) => `M${x} 108 C${x - 5} 103 ${x - 17} 97 ${x - 17} 87 C${x - 17} 79 ${x - 8} 76 ${x} 83 C${x + 8} 76 ${x + 17} 79 ${x + 17} 87 C${x + 17} 97 ${x + 5} 103 ${x} 108 Z`;
+        switch (id) {
             case 'glasses':
                 return { defs: '', body: `
                     <circle cx="77" cy="94" r="15.5" fill="rgba(190,225,255,.16)" stroke="#1f2937" stroke-width="3"/>
                     <circle cx="123" cy="94" r="15.5" fill="rgba(190,225,255,.16)" stroke="#1f2937" stroke-width="3"/>
-                    <path d="M92 92 Q100 87 108 92" stroke="#1f2937" stroke-width="3" fill="none" stroke-linecap="round"/>
-                    <path d="M62 90 L47 86 M138 90 L153 86" stroke="#1f2937" stroke-width="3" stroke-linecap="round"/>
-                    <path d="M67 86 Q71 81 77 81" stroke="#fff" stroke-opacity=".75" stroke-width="2.5" fill="none" stroke-linecap="round"/>
-                    <path d="M113 86 Q117 81 123 81" stroke="#fff" stroke-opacity=".75" stroke-width="2.5" fill="none" stroke-linecap="round"/>` };
+                    ${bridge('#1f2937', 3)}${temples('#1f2937', 3)}${gloss(77)}${gloss(123)}` };
+            case 'sunglasses':
+                return {
+                    defs: `<linearGradient id="fkgs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4b5563"/><stop offset="1" stop-color="#05070a"/></linearGradient>`,
+                    body: `<path d="M59 85 Q77 80 94 85 Q95 106 78 109 Q60 106 59 85 Z" fill="url(#fkgs)" stroke="#111827" stroke-width="2.6"/>
+                        <path d="M106 85 Q123 80 141 85 Q140 106 122 109 Q105 106 106 85 Z" fill="url(#fkgs)" stroke="#111827" stroke-width="2.6"/>
+                        <path d="M94 86 Q100 83 106 86" stroke="#111827" stroke-width="2.6" fill="none"/>
+                        ${temples('#111827', 3)}
+                        <path d="M64 90 L74 88 M111 90 L121 88" stroke="#fff" stroke-opacity=".45" stroke-width="2.4" stroke-linecap="round"/>`
+                };
+            case 'round':
+                return { defs: '', body: `
+                    <circle cx="77" cy="94" r="13" fill="rgba(255,226,160,.14)" stroke="#c58a00" stroke-width="2.6"/>
+                    <circle cx="123" cy="94" r="13" fill="rgba(255,226,160,.14)" stroke="#c58a00" stroke-width="2.6"/>
+                    <path d="M90 92 Q100 86 110 92" stroke="#c58a00" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+                    <path d="M64 91 L47 85 M136 91 L153 85" stroke="#c58a00" stroke-width="2.4" stroke-linecap="round"/>
+                    ${gloss(77)}${gloss(123)}` };
+            case 'heart':
+                return {
+                    defs: `<linearGradient id="fkgh" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff8fab"/><stop offset="1" stop-color="#e11d48"/></linearGradient>`,
+                    body: `<path d="${heart(77)}" fill="url(#fkgh)" fill-opacity=".82" stroke="#9f1239" stroke-width="2.4" stroke-linejoin="round"/>
+                        <path d="${heart(123)}" fill="url(#fkgh)" fill-opacity=".82" stroke="#9f1239" stroke-width="2.4" stroke-linejoin="round"/>
+                        <path d="M94 88 Q100 84 106 88" stroke="#9f1239" stroke-width="2.4" fill="none"/>
+                        <path d="M60 88 L47 85 M140 88 L153 85" stroke="#9f1239" stroke-width="2.6" stroke-linecap="round"/>
+                        <ellipse cx="69" cy="86" rx="4" ry="2.2" fill="#fff" opacity=".6"/><ellipse cx="115" cy="86" rx="4" ry="2.2" fill="#fff" opacity=".6"/>`
+                };
+            case 'party':
+                return {
+                    defs: `<linearGradient id="fkgp" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff3a0"/><stop offset=".55" stop-color="#f5c518"/><stop offset="1" stop-color="#d97706"/></linearGradient>`,
+                    body: `<polygon points="${fkStarPoints(77, 94, 19, 9)}" fill="url(#fkgp)" fill-opacity=".85" stroke="#a16207" stroke-width="2" stroke-linejoin="round"/>
+                        <polygon points="${fkStarPoints(123, 94, 19, 9)}" fill="url(#fkgp)" fill-opacity=".85" stroke="#a16207" stroke-width="2" stroke-linejoin="round"/>
+                        <path d="M94 92 Q100 88 106 92" stroke="#a16207" stroke-width="2.4" fill="none"/>
+                        <path d="M59 90 L47 85 M141 90 L153 85" stroke="#a16207" stroke-width="2.6" stroke-linecap="round"/>
+                        <circle cx="72" cy="88" r="2" fill="#fff" opacity=".8"/><circle cx="118" cy="88" r="2" fill="#fff" opacity=".8"/>`
+                };
+            case 'cyber':
+                return {
+                    defs: `<linearGradient id="fkgc" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#22d3ee"/><stop offset=".5" stop-color="#6366f1"/><stop offset="1" stop-color="#d946ef"/></linearGradient>`,
+                    body: `<path d="M55 84 Q100 75 145 84 L142 103 Q100 111 58 103 Z" fill="url(#fkgc)" fill-opacity=".85" stroke="#1e1b4b" stroke-width="2.6" stroke-linejoin="round"/>
+                        <path d="M64 89 Q100 82 136 89" stroke="#fff" stroke-opacity=".6" stroke-width="2.4" fill="none" stroke-linecap="round"/>
+                        <path d="M55 86 L46 84 M145 86 L154 84" stroke="#1e1b4b" stroke-width="3" stroke-linecap="round"/>`
+                };
+            default:
+                return { defs: '', body: '' };
+        }
+    }
+
+    function funkoHeadParts(id) {
+        switch (id) {
+            case 'hat':
+                return {
+                    defs: `<linearGradient id="fkht" x1=".2" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#a47c5b"/><stop offset=".5" stop-color="#7a5a40"/><stop offset="1" stop-color="#4a3626"/></linearGradient>`,
+                    body: `<ellipse cx="100" cy="70" rx="90" ry="13" fill="#5b4330"/>
+                        <ellipse cx="100" cy="67" rx="84" ry="9" fill="url(#fkht)"/>
+                        <path d="M40 65 C34 20 66 2 100 2 C134 2 166 20 160 65 Z" fill="url(#fkht)"/>
+                        <path d="M84 6 Q100 22 116 6" stroke="#3a2a1d" stroke-opacity=".5" stroke-width="3" fill="none" stroke-linecap="round"/>
+                        <path d="M40 50 Q100 59 160 50 L160 65 Q100 74 40 65 Z" fill="#1f1a17"/>
+                        <path d="M64 38 Q74 16 94 10" stroke="#fff" stroke-opacity=".3" stroke-width="5" fill="none" stroke-linecap="round"/>`
+                };
             case 'cap':
                 return {
                     defs: `<linearGradient id="fkc" x1=".2" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#ff8a80"/><stop offset=".5" stop-color="#ef5350"/><stop offset="1" stop-color="#b71c1c"/></linearGradient>`,
@@ -525,17 +607,19 @@
     }
 
     function buildFunkoSvg(cfg) {
-        const c = Object.assign(defaultFunkoConfig(), cfg || {});
+        const c = normalizeFunkoAccessories(Object.assign(defaultFunkoConfig(), cfg || {}));
         c.hairColor = fkColor(c.hairColor, FUNKO_HAIR_COLORS[0]);
         c.outfitColor = fkColor(c.outfitColor, FUNKO_OUTFIT_COLORS[0]);
         const skinIdx = Math.max(0, Math.min(FUNKO_SKINS.length - 1, Number(c.skin) || 0));
         const skin = FUNKO_SKINS[skinIdx];
         const meta = encodeURIComponent(JSON.stringify({
-            v: 1, skin: c.skin, hair: c.hair, hairColor: c.hairColor, eyes: c.eyes,
-            outfit: c.outfit, outfitColor: c.outfitColor, accessory: c.accessory
+            v: 2, skin: c.skin, hair: c.hair, hairColor: c.hairColor, eyes: c.eyes,
+            outfit: c.outfit, outfitColor: c.outfitColor, head: c.head, face: c.face
         }));
         const hair = funkoHairParts(c);
-        const acc = funkoAccessoryParts(c);
+        const face = funkoFaceParts(c.face);
+        const head = funkoHeadParts(c.head);
+        const acc = { defs: face.defs + head.defs, body: face.body + head.body };
         const browC = c.hair === 'bald' ? fkDark(skin, .4) : fkDark(c.hairColor, .1);
         const brows = c.hair === 'bang' ? '' :
             `<path d="M66 80 Q77 73 88 78" stroke="${browC}" stroke-width="3.4" fill="none" stroke-linecap="round"/>
@@ -592,7 +676,7 @@
             const m = svg.match(/data-funko="([^"]+)"/);
             if (!m) return null;
             const cfg = JSON.parse(decodeURIComponent(m[1]));
-            return Object.assign(defaultFunkoConfig(), cfg);
+            return normalizeFunkoAccessories(Object.assign(defaultFunkoConfig(), cfg));
         } catch (e) {
             return null;
         }
@@ -682,9 +766,12 @@
         const outfitColors = FUNKO_OUTFIT_COLORS.map(c =>
             `<button type="button" class="funko-swatch ${cfg.outfitColor === c ? 'active' : ''}" data-funko-field="outfitColor" data-funko-value="${c}" style="background:${c}" aria-label="Cor da roupa"></button>`
         ).join('');
-        const acc = FUNKO_ACCESSORIES.map(a =>
-            `<button type="button" class="funko-chip ${cfg.accessory === a.id ? 'active' : ''}" data-funko-field="accessory" data-funko-value="${a.id}">${a.label}</button>`
-        ).join('');
+        const owned = ownedShopCodes(state.memForm && state.memForm.id);
+        const accChips = (list, field) => list.map(a => {
+            const locked = a.shop && !owned.has(a.shop);
+            return `<button type="button" class="funko-chip ${cfg[field] === a.id ? 'active' : ''} ${locked ? 'locked' : ''}"
+                data-funko-field="${field}" data-funko-value="${a.id}" ${locked ? 'data-funko-locked="1"' : ''}>${locked ? '🔒 ' : ''}${a.label}</button>`;
+        }).join('');
 
         root.innerHTML =
             group('Pele', skins) +
@@ -693,7 +780,33 @@
             group('Olhos', eyes) +
             group('Roupa', outfits) +
             group('Cor da roupa', outfitColors) +
-            group('Acessório', acc);
+            group('Acessório da cabeça', accChips(FUNKO_HEAD_ACC, 'head')) +
+            group('Óculos', accChips(FUNKO_FACE_ACC, 'face'));
+    }
+
+    /** Codigos de itens da lojinha que o membro ja comprou. */
+    function ownedShopCodes(memberId) {
+        if (!memberId || !window.FinDB || !FinDB.game) return new Set();
+        try { return new Set(FinDB.game.inventoryList(memberId).map(i => i.reward_code)); }
+        catch (e) { return new Set(); }
+    }
+
+    /** Coloca (ou tira, com 'none') um acessorio no avatar bonequinho do membro. */
+    async function setMemberFunkoAccessory(member, area, accId) {
+        if (!member) throw new Error('Selecione um membro.');
+        const owner = state.memberLinks && state.memberLinks[member.id];
+        if (owner && (!state.user || owner !== state.user.id)) {
+            throw new Error('Só o dono deste perfil pode mudar o avatar.');
+        }
+        let cfg = parseFunkoConfig(member.avatar);
+        if (!cfg) {
+            if (isAvatarDataUrl(member.avatar)) throw new Error('Este membro usa foto. Crie um bonequinho no perfil para usar acessórios.');
+            cfg = defaultFunkoConfig(member.color);
+        }
+        cfg[area] = accId;
+        await FinDB.members.update(member.id, {
+            name: member.name, icon: member.icon, color: member.color, avatar: funkoToDataUrl(cfg)
+        });
     }
 
     function openFunkoBuilder() {
@@ -2448,7 +2561,8 @@
             goal_skin: 'Ícone das suas metas',
             celebration: 'Efeito ao ganhar XP',
             mascot_acc: 'Acessório do mascote',
-            sticker: 'Figurinha no placar'
+            sticker: 'Figurinha no placar',
+            avatar_acc: 'Óculos do bonequinho'
         })[kind] || kind || '';
     }
     function rewardPreviewHTML(r, member) {
@@ -2456,6 +2570,11 @@
         if (r.kind === 'frame' && /^[\w-]+$/.test(p.css || '')) {
             const base = memberAvatarHTML(member ? { ...member, id: null } : null, 22);
             return base.replace('class="cat-icon', `class="cat-icon frame ${p.css}`);
+        }
+        if (r.kind === 'avatar_acc' && (p.area === 'face' || p.area === 'head')) {
+            const cfg = (member && parseFunkoConfig(member.avatar)) || defaultFunkoConfig(member && member.color);
+            cfg[p.area] = p.acc;
+            return `<span class="cat-icon has-photo reward-avatar" style="background:var(--primary-soft)"><img src="${funkoToDataUrl(cfg)}" alt="" /></span>`;
         }
         if (r.kind === 'accent' && /^#[0-9a-f]{3,8}$/i.test(p.color || '')) {
             return `<span class="cat-icon" style="background:${p.color}">Aa</span>`;
@@ -2492,9 +2611,20 @@
             list.innerHTML = `<div class="muted" style="text-align:center;padding:18px">Nenhum item na loja ainda.</div>`;
             return;
         }
+        const memberFunko = member ? parseFunkoConfig(member.avatar) : null;
         for (const r of rewards) {
             const owned = inv.has(r.code);
-            const equipped = loadout.has(r.code);
+            // Acessorios do bonequinho ficam no proprio avatar (um por area), nao no loadout.
+            const avatarAcc = r.kind === 'avatar_acc' ? parseRewardPayload(r.payload) : null;
+            const equipped = avatarAcc
+                ? !!(memberFunko && memberFunko[avatarAcc.area] === avatarAcc.acc)
+                : loadout.has(r.code);
+            const doEquip = () => avatarAcc
+                ? setMemberFunkoAccessory(member, avatarAcc.area, avatarAcc.acc)
+                : FinDB.game.equipReward(memberId, r.code);
+            const doUnequip = () => avatarAcc
+                ? setMemberFunkoAccessory(member, avatarAcc.area, 'none')
+                : FinDB.game.unequipReward(memberId, r.code);
             const row = document.createElement('div');
             row.className = 'row-item';
             row.innerHTML = `
@@ -2518,12 +2648,12 @@
                 actions.appendChild(buy);
             } else if (owned && !equipped) {
                 const eq = document.createElement('button');
-                eq.textContent = 'Equipar';
+                eq.textContent = avatarAcc ? 'Usar' : 'Equipar';
                 eq.addEventListener('click', async (ev) => {
                     ev.stopPropagation();
                     try {
-                        await FinDB.game.equipReward(memberId, r.code);
-                        toast('Equipado!');
+                        await doEquip();
+                        toast(avatarAcc ? 'Óculos no avatar!' : 'Equipado!');
                         if (r.kind === 'celebration') playCelebration(parseRewardPayload(r.payload).fx);
                         renderAll();
                         renderFamilyPlay();
@@ -2532,17 +2662,17 @@
                 actions.appendChild(eq);
             } else if (equipped) {
                 const un = document.createElement('button');
-                un.textContent = 'Desequipar';
+                un.textContent = avatarAcc ? 'Tirar' : 'Desequipar';
                 un.addEventListener('click', async (ev) => {
                     ev.stopPropagation();
                     try {
-                        await FinDB.game.unequipReward(memberId, r.code);
+                        await doUnequip();
                         toast('Item removido.');
                         renderAll();
                         renderFamilyPlay();
                     } catch (e) { toast(e.message || e); }
                 });
-                actions.innerHTML = `<span class="muted small">Equipado</span>`;
+                actions.innerHTML = `<span class="muted small">${avatarAcc ? 'Usando' : 'Equipado'}</span>`;
                 actions.appendChild(un);
             } else {
                 actions.innerHTML = `<span class="muted small">Bloqueado</span>`;
@@ -4777,6 +4907,10 @@
             funkoOptions.addEventListener('click', (e) => {
                 const btn = e.target.closest('[data-funko-field]');
                 if (!btn || !state.funkoForm) return;
+                if (btn.dataset.funkoLocked) {
+                    toast('Compre este item na lojinha do FinQuest para liberar.');
+                    return;
+                }
                 const field = btn.dataset.funkoField;
                 let value = btn.dataset.funkoValue;
                 if (field === 'skin') value = Number(value);

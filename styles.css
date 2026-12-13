@@ -748,6 +748,11 @@ input, textarea, select {
     border-color: var(--primary, #78d68c);
     box-shadow: 0 0 0 1px var(--primary, #78d68c);
 }
+.funko-chip.locked {
+    opacity: .55;
+    border-style: dashed;
+    border-color: var(--line);
+}
 .funko-swatch {
     width: 32px;
     height: 32px;
@@ -1966,6 +1971,7 @@ html[data-theme="light"] .drawer {
     gap: 6px;
 }
 .cat-icon.reward-emoji { font-size: 20px; }
+.cat-icon.reward-avatar img { object-fit: cover; transform: scale(1.5) translateY(8%); }
 .member-sticker { font-size: 14px; vertical-align: middle; }
 
 /* Molduras de avatar da lojinha do FinQuest */

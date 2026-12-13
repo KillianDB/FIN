@@ -508,7 +508,12 @@
         { code: 'cele_coins', kind: 'celebration', title: 'Celebracao moedas', cost_coins: 45, min_level: 1, payload: '{"fx":"coins"}', sort_order: 11 },
         { code: 'mascot_hat', kind: 'mascot_acc', title: 'Chapeu do mascote', cost_coins: 0, min_level: 1, unlock_rule: 'challenge', payload: '{"acc":"hat"}', sort_order: 12 },
         { code: 'sticker_split', kind: 'sticker', title: 'Figurinha Split', cost_coins: 25, min_level: 1, payload: '{"sticker":"split"}', sort_order: 13 },
-        { code: 'sticker_budget', kind: 'sticker', title: 'Figurinha Orcamento', cost_coins: 25, min_level: 1, payload: '{"sticker":"budget"}', sort_order: 14 }
+        { code: 'sticker_budget', kind: 'sticker', title: 'Figurinha Orcamento', cost_coins: 25, min_level: 1, payload: '{"sticker":"budget"}', sort_order: 14 },
+        { code: 'glasses_sun', kind: 'avatar_acc', title: 'Oculos de sol', cost_coins: 35, min_level: 1, payload: '{"area":"face","acc":"sunglasses"}', sort_order: 15 },
+        { code: 'glasses_round', kind: 'avatar_acc', title: 'Oculos redondo dourado', cost_coins: 40, min_level: 1, payload: '{"area":"face","acc":"round"}', sort_order: 16 },
+        { code: 'glasses_heart', kind: 'avatar_acc', title: 'Oculos de coracao', cost_coins: 50, min_level: 2, payload: '{"area":"face","acc":"heart"}', sort_order: 17 },
+        { code: 'glasses_party', kind: 'avatar_acc', title: 'Oculos estrela festa', cost_coins: 60, min_level: 2, payload: '{"area":"face","acc":"party"}', sort_order: 18 },
+        { code: 'glasses_cyber', kind: 'avatar_acc', title: 'Visor cyber', cost_coins: 90, min_level: 3, payload: '{"area":"face","acc":"cyber"}', sort_order: 19 }
     ];
 
     // -------- Default seeds (categorias iniciais para familias novas) ----------
@@ -2489,18 +2494,19 @@
                 );
             }
         }
-        const rewardCount = one(`SELECT COUNT(1) AS c FROM reward_catalog WHERE deleted_at IS NULL`);
-        if (!(rewardCount && rewardCount.c > 0)) {
-            for (const r of DEFAULT_REWARDS) {
-                run(
-                    `INSERT INTO reward_catalog(id,family_id,code,kind,title,cost_coins,min_level,unlock_rule,payload,sort_order,updated_at)
-                     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
-                    [
-                        uid(), familyId, r.code, r.kind, r.title, r.cost_coins, r.min_level,
-                        r.unlock_rule || null, r.payload || null, r.sort_order || 0, ts
-                    ]
-                );
-            }
+        // Acrescenta itens novos do catalogo tambem em familias antigas. O id e derivado do code
+        // para que aparelhos diferentes gerem a mesma linha (o sync une em vez de duplicar).
+        const haveCodes = new Set(rows(`SELECT DISTINCT code FROM reward_catalog`).map(r => r.code));
+        for (const r of DEFAULT_REWARDS) {
+            if (haveCodes.has(r.code)) continue;
+            run(
+                `INSERT OR IGNORE INTO reward_catalog(id,family_id,code,kind,title,cost_coins,min_level,unlock_rule,payload,sort_order,updated_at)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+                [
+                    `rw:${familyId}:${r.code}`, familyId, r.code, r.kind, r.title, r.cost_coins, r.min_level,
+                    r.unlock_rule || null, r.payload || null, r.sort_order || 0, ts
+                ]
+            );
         }
         for (const m of membersList()) await ensureMemberStats(m.id, false);
         const chal = one(`SELECT 1 AS x FROM family_challenges WHERE deleted_at IS NULL AND status='active' LIMIT 1`);
