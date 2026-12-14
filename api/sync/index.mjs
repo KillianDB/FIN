@@ -174,6 +174,8 @@ async function push(req, res, familyId) {
             const ts = Number(row && row.updated_at) || 0;
             if (!row || !row.id || !ts) { skipped++; continue; }
             row.family_id = familyId;
+            // apps em versao antiga nao enviam kind (coluna NOT NULL)
+            if (t === 'bank_accounts' && !row.kind) row.kind = 'bank';
             const prev = byId.get(row.id);
             if (prev) skipped++;
             if (!prev || Number(prev.updated_at) < ts) byId.set(row.id, row);

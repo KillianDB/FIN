@@ -105,6 +105,9 @@ CREATE TABLE IF NOT EXISTS bank_accounts (
     name                  TEXT NOT NULL,
     icon                  TEXT,
     color                 TEXT,
+    kind                  TEXT NOT NULL DEFAULT 'bank', -- bank | asset (investimento)
+    parent_account_id     TEXT,
+    asset_type            TEXT,
     initial_balance       REAL,
     initial_balance_date  TEXT,
     created_at            INTEGER NOT NULL,
@@ -147,6 +150,7 @@ CREATE TABLE IF NOT EXISTS transactions (
     installment_count    INTEGER,
     purchase_date        TEXT,
     created_by_user_id   TEXT,
+    transfer_id          TEXT,
     created_at           INTEGER NOT NULL,
     updated_at           INTEGER NOT NULL,
     deleted_at           INTEGER,
@@ -468,6 +472,7 @@ export const SYNC_TABLES = {
     ],
     bank_accounts: [
         'id','family_id','member_id','name','icon','color',
+        'kind','parent_account_id','asset_type',
         'initial_balance','initial_balance_date',
         'created_at','updated_at','deleted_at'
     ],
@@ -475,7 +480,7 @@ export const SYNC_TABLES = {
     transactions: [
         'id','family_id','type','amount','payer_id','account_id','category_id','date','comment',
         'credit_card_id','installment_group_id','installment_number','installment_count','purchase_date',
-        'created_by_user_id',
+        'created_by_user_id','transfer_id',
         'created_at','updated_at','deleted_at'
     ],
     transaction_splits: ['id','family_id','transaction_id','member_id','share','percent','updated_at','deleted_at'],
@@ -553,10 +558,14 @@ export const SCHEMA_ALTERS = [
     { table: 'transactions', column: 'purchase_date',        ddl: 'TEXT' },
     { table: 'transactions', column: 'created_by_user_id',   ddl: 'TEXT' },
     { table: 'transactions', column: 'account_id',           ddl: 'TEXT' },
+    { table: 'transactions', column: 'transfer_id',          ddl: 'TEXT' },
     { table: 'transfers',    column: 'from_account_id',      ddl: 'TEXT' },
     { table: 'transfers',    column: 'to_account_id',        ddl: 'TEXT' },
     { table: 'bank_accounts', column: 'initial_balance',     ddl: 'REAL' },
     { table: 'bank_accounts', column: 'initial_balance_date', ddl: 'TEXT' },
+    { table: 'bank_accounts', column: 'kind',                ddl: "TEXT NOT NULL DEFAULT 'bank'" },
+    { table: 'bank_accounts', column: 'parent_account_id',   ddl: 'TEXT' },
+    { table: 'bank_accounts', column: 'asset_type',          ddl: 'TEXT' },
     { table: 'members',      column: 'kind',                ddl: "TEXT NOT NULL DEFAULT 'adult'" },
     { table: 'members',      column: 'login_enabled',       ddl: 'INTEGER NOT NULL DEFAULT 1' },
     { table: 'members',      column: 'allowance_amount',    ddl: 'REAL' },
