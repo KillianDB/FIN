@@ -1715,6 +1715,16 @@
         } catch (e) { toast(e.message || e); }
     }
 
+    /** Itens com data-kinds so aparecem para esses perfis; com data-hide-kinds somem para eles. */
+    function applyDrawerForKind(kind) {
+        const k = kind || 'adult';
+        $$('#drawer .drawer-nav button').forEach(b => {
+            const only = b.dataset.kinds ? b.dataset.kinds.split(',') : null;
+            const hide = b.dataset.hideKinds ? b.dataset.hideKinds.split(',') : [];
+            b.hidden = (only && !only.includes(k)) || hide.includes(k);
+        });
+    }
+
     async function renderDrawerFamily() {
         const id = await FinDB.getCurrentFamilyId();
         const list = await FinDB.listFamilies();
@@ -1724,6 +1734,7 @@
         // O avatar do drawer e SEMPRE o do membro vinculado ao usuario logado.
         // Sem fallback para o "primeiro membro" (que e o do criador da familia).
         const me = getMyMember();
+        applyDrawerForKind(me && me.kind);
         const av = $('#drawer-avatar');
         const sub = $('#drawer-user-label');
         if (av) {
@@ -2538,29 +2549,52 @@
             boardList.innerHTML = `<div class="muted" style="text-align:center;padding:18px">Adicione membros para ver o placar.</div>`;
         }
 
-        const mascot = $('#play-mascot');
-        if (mascot) {
-            const acc = (hud.board || []).map(r => memberCosmetics(r.member.id).mascot).find(a => MASCOT_ACC_EMOJI[a]);
-            let accEl = mascot.querySelector('.mascot-acc');
-            if (acc) {
-                if (!accEl) {
-                    accEl = document.createElement('span');
-                    accEl.className = 'mascot-acc';
-                    mascot.appendChild(accEl);
-                }
-                accEl.textContent = MASCOT_ACC_EMOJI[acc];
-            } else if (accEl) accEl.remove();
-        }
-
-        const chal = $('#play-challenge');
-        if (hud.challenge) {
-            chal.hidden = false;
-            chal.textContent = `${hud.challenge.status === 'completed' ? 'Concluído: ' : 'Desafio: '}${hud.challenge.title} (${hud.challenge.progress_value || 0}/${hud.challenge.target_value || 7})`;
-        } else chal.hidden = true;
+        renderMascotAccessory($('#play-mascot'), hud);
+        renderChallengeBanner($('#play-challenge'), hud);
 
         renderPlayRewards();
         renderPlayMissions();
         renderPlayGoals();
+    }
+
+    function renderMascotAccessory(mascot, hud) {
+        if (!mascot) return;
+        const acc = (hud.board || []).map(r => memberCosmetics(r.member.id).mascot).find(a => MASCOT_ACC_EMOJI[a]);
+        let accEl = mascot.querySelector('.mascot-acc');
+        if (acc) {
+            if (!accEl) {
+                accEl = document.createElement('span');
+                accEl.className = 'mascot-acc';
+                mascot.appendChild(accEl);
+            }
+            accEl.textContent = MASCOT_ACC_EMOJI[acc];
+        } else if (accEl) accEl.remove();
+    }
+
+    function renderChallengeBanner(chal, hud) {
+        if (!chal) return;
+        if (hud.challenge) {
+            chal.hidden = false;
+            chal.textContent = `${hud.challenge.status === 'completed' ? 'Concluído: ' : 'Desafio: '}${hud.challenge.title} (${hud.challenge.progress_value || 0}/${hud.challenge.target_value || 7})`;
+        } else chal.hidden = true;
+    }
+
+    const MASCOT_STAGE_NAMES = ['Ovo', 'Filhote', 'Raposa', 'Guardião'];
+
+    function renderMascot() {
+        invalidateCosmetics();
+        let hud;
+        try { hud = FinDB.game.homeHud(); } catch (e) { console.warn(e); return; }
+        const stage = Math.min(3, hud.mascotStage || 0);
+        renderMascotAccessory($('#mascot-big'), hud);
+        $('#mascot-stage-name').textContent = `${mascotEmoji(stage)} ${MASCOT_STAGE_NAMES[stage]}`;
+        $('#mascot-stage-steps').innerHTML = [0, 1, 2, 3]
+            .map(i => `<span class="${i <= stage ? 'done' : ''}">${mascotEmoji(i)}</span>`).join('');
+        $('#mascot-stage-hint').textContent = stage >= 3
+            ? 'O mascote chegou no último nível!'
+            : 'Completem os desafios da família para o mascote evoluir.';
+        $('#mascot-family-streak').textContent = `${hud.familyStreak || 0} dia${hud.familyStreak > 1 ? 's' : ''}`;
+        renderChallengeBanner($('#mascot-challenge'), hud);
     }
 
     function rewardEffectLabel(kind) {
@@ -4660,6 +4694,7 @@
                 case 'accounts':     showScreen('accounts'); renderAccounts(); break;
                 case 'cards':        showScreen('cards'); renderCards(); break;
                 case 'family-play':  showScreen('family-play'); renderFamilyPlay(); break;
+                case 'mascot':       showScreen('mascot'); renderMascot(); break;
                 case 'personal-budget': showScreen('personal-budget'); renderPersonalBudget(); break;
                 case 'families':     showScreen('families'); await renderFamiliesScreen(); break;
                 case 'reports':      showScreen('reports'); break;

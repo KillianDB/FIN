@@ -507,11 +507,12 @@
             <nav class="drawer-nav">
                 <button data-nav="home"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12l9-9 9 9"/><path d="M5 10v10h14V10"/></svg></span> Início</button>
                 <button data-nav="accounts"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10 12 4l9 6"/><path d="M5 10v8"/><path d="M9.5 10v8"/><path d="M14.5 10v8"/><path d="M19 10v8"/><path d="M3 21h18"/></svg></span> Contas Bancárias</button>
-                <button data-nav="cards"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg></span> Cartões de Crédito</button>
+                <button data-nav="cards" data-hide-kinds="child"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg></span> Cartões de Crédito</button>
                 <button data-nav="family-play"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21V10"/><path d="M12 21V3"/><path d="M16 21v-6"/></svg></span> FinQuest</button>
+                <button data-nav="mascot" data-kinds="child" hidden><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M8 5 6 2"/><path d="m16 5 2-3"/><circle cx="9.5" cy="12" r="0.8" fill="currentColor"/><circle cx="14.5" cy="12" r="0.8" fill="currentColor"/><path d="M9.5 16a3.5 3.5 0 0 0 5 0"/></svg></span> Mascote</button>
                 <button data-nav="personal-budget"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg></span> Orçamento Pessoal</button>
-                <button data-nav="families"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span> Famílias</button>
-                <button data-nav="reports"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg></span> Relatórios e dados</button>
+                <button data-nav="families" data-hide-kinds="child"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span> Famílias</button>
+                <button data-nav="reports" data-hide-kinds="child"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h5"/></svg></span> Relatórios e dados</button>
                 <button data-nav="sync"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-15.5-6.36"/><path d="M3 4v6h6"/><path d="M3 12a9 9 0 0 0 15.5 6.36"/><path d="M21 20v-6h-6"/></svg></span> Sincronizar agora</button>
                 <button data-nav="logout"><span class="dn-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg></span> Sair</button>
             </nav>
@@ -891,6 +892,36 @@
                 <div class="list" id="play-goals-list"></div>
                 <button type="button" class="bottom-cta" id="btn-goal-create" style="position:relative;margin:16px">Nova meta</button>
             </div>
+
+            <div class="bottom-spacer"></div>
+        </section>
+
+        <!-- =====================
+             MASCOTE (menu do perfil criança)
+        ====================== -->
+        <section id="screen-mascot" class="screen">
+            <header class="top-bar">
+                <button class="icon-btn" data-open-drawer aria-label="Menu">
+                    <svg viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+                </button>
+                <h1 class="title">Mascote</h1>
+                <span class="icon-btn" aria-hidden="true"></span>
+            </header>
+
+            <div class="mascot-stage-card">
+                <div class="mascot-big" id="mascot-big" aria-hidden="true"><img src="icons/coin.png" alt=""></div>
+                <div class="mascot-stage-name" id="mascot-stage-name">Ovo</div>
+                <div class="mascot-stage-steps" id="mascot-stage-steps"></div>
+                <div class="muted mascot-stage-hint" id="mascot-stage-hint"></div>
+            </div>
+
+            <div class="play-hero" style="margin:0 16px 12px">
+                <div>
+                    <div class="play-hero-title">Streak da casa</div>
+                    <div class="play-hero-value" id="mascot-family-streak">0 dias</div>
+                </div>
+            </div>
+            <div class="play-challenge" id="mascot-challenge" style="margin:0 16px" hidden></div>
 
             <div class="bottom-spacer"></div>
         </section>
